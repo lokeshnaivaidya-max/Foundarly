@@ -33,11 +33,26 @@ export async function generateAgoraToken(config: TokenConfig): Promise<string | 
   const numericUid = toNumericUid(uid);
 
   try {
+    let bearerToken: string | null = null;
+    try {
+      const { supabase } = await import('@/lib/supabase');
+      const { getStoredSession } = await import('@/contexts/AuthContext');
+      const { data } = await supabase.auth.getSession();
+      bearerToken = data?.session?.access_token || getStoredSession()?.access_token || null;
+    } catch {
+      bearerToken = null;
+    }
+
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (bearerToken) {
+      headers['Authorization'] = `Bearer ${bearerToken}`;
+    }
+
     const res = await fetch('/api/agora/token', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers,
       body: JSON.stringify({
         channelName,
         uid: numericUid,

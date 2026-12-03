@@ -77,6 +77,13 @@ import {
 import { completionEmailStorage } from "./src/server/completionEmailStorage.js";
 import { meetingParticipantStorage } from "./src/server/meetingParticipantStorage.js";
 import notesHandler from "./src/server/meeting/notes.js";
+import {
+  approveBookingWorkflow,
+  rejectBookingWorkflow,
+  scheduleBookingWorkflow,
+  resendScheduleEmailWorkflow,
+  BookingWorkflowDeps,
+} from "./src/server/bookingWorkflow.js";
 import agoraAccessToken from "agora-access-token";
 
 const { RtcTokenBuilder, RtcRole } = agoraAccessToken;
@@ -1088,7 +1095,8 @@ async function startServer() {
   });
 
   // API Endpoint: Generate secure Agora RTC Token for video rooms
-  app.post("/api/agora/token", (req, res) => {
+  // Enforces participant authentication, authorization, and scheduled join window
+  app.post("/api/agora/token", async (req, res) => {
     try {
       const appId =
         process.env.AGORA_APP_ID ||
@@ -1105,8 +1113,66 @@ async function startServer() {
       }
 
       const { channelName, uid } = req.body || {};
-      if (!channelName) {
+      if (!channelName || typeof channelName !== "string") {
         return res.status(400).json({ success: false, error: "channelName is required" });
+      }
+
+      const cleanChannel = channelName.trim();
+      const rawId = cleanChannel.startsWith("foundarly-") ? cleanChannel.replace("foundarly-", "") : cleanChannel;
+      const isBookingChannel =
+        cleanChannel.startsWith("foundarly-") ||
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawId);
+
+      if (isBookingChannel) {
+        const auth = await authenticateSessionUser(req);
+        if (auth.error || !auth.user) {
+          return res.status(auth.status || 401).json({
+            success: false,
+            error: auth.error || "Authentication required to join meeting.",
+            code: "UNAUTHENTICATED",
+          });
+        }
+
+        const prefixed = cleanChannel.startsWith("foundarly-") ? cleanChannel : `foundarly-${cleanChannel}`;
+        const orParts = [`meeting_room_id.eq.${cleanChannel}`, `meeting_room_id.eq.${prefixed}`, `meeting_room_id.eq.${rawId}`];
+        if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawId)) {
+          orParts.push(`id.eq.${rawId}`);
+        }
+
+        const { data: matchedBookings } = await supabaseAdminClient
+          .from("bookings")
+          .select("*, consultants(id, name, title, email, user_id)")
+          .or(orParts.join(","))
+          .limit(1);
+
+        const booking = matchedBookings?.[0];
+        if (!booking) {
+          return res.status(404).json({
+            success: false,
+            error: "Meeting session not found.",
+            code: "ROOM_NOT_FOUND",
+          });
+        }
+
+        const consultantObj = Array.isArray(booking.consultants) ? booking.consultants[0] : booking.consultants;
+        const isAdmin = isAllowedAdminEmail(auth.user.email);
+        const accessCheck = validateParticipantAccess(auth.user, booking, consultantObj, isAdmin);
+        if (!accessCheck.authorized) {
+          return res.status(403).json({
+            success: false,
+            error: accessCheck.reason || "You are not authorized to access this meeting.",
+            code: accessCheck.code || "UNAUTHORIZED_PARTICIPANT",
+          });
+        }
+
+        const eligibility = calculateRejoinEligibility(booking, new Date());
+        if (!eligibility.canJoin) {
+          return res.status(403).json({
+            success: false,
+            error: "Meeting room is not open yet or has expired.",
+            code: eligibility.sessionStatus === "expired" ? "REJOIN_EXPIRED" : "MEETING_NOT_STARTED",
+          });
+        }
       }
 
       const numericUid = typeof uid === "number" ? uid : (parseInt(uid, 10) || Math.floor(Math.random() * 1000000));
@@ -1118,18 +1184,18 @@ async function startServer() {
       const token = RtcTokenBuilder.buildTokenWithUid(
         appId,
         appCertificate,
-        String(channelName),
+        cleanChannel,
         numericUid,
         role,
         privilegeExpiredTs
       );
 
-      console.log(`[Agora Server] Generated RTC token for channel: ${channelName}, UID: ${numericUid}`);
+      console.log(`[Agora Server] Generated RTC token for channel: ${cleanChannel}, UID: ${numericUid}`);
       return res.json({
         success: true,
         token,
         appId,
-        channelName,
+        channelName: cleanChannel,
         uid: numericUid,
         expiresIn: expirationTimeInSeconds,
       });
@@ -1795,8 +1861,8 @@ async function startServer() {
           // Failed, rejected, or refunded payments NEVER block slots
           if (paymentStatus === 'failed' || paymentStatus === 'rejected' || paymentStatus === 'refunded') return false;
 
-          // Confirmed / completed bookings ALWAYS block
-          if (status === 'confirmed' || status === 'completed') return true;
+          // Scheduled / Confirmed / Completed bookings ALWAYS block slots
+          if (status === 'scheduled' || status === 'confirmed' || status === 'completed') return true;
 
           // Pending checkout: blocks ONLY if created within 15 minutes
           if (status === 'pending' || paymentStatus === 'pending') {
@@ -1948,8 +2014,8 @@ async function startServer() {
         // Failed, rejected, or refunded payments NEVER block
         if (paymentStatus === 'failed' || paymentStatus === 'rejected' || paymentStatus === 'refunded') return false;
 
-        // Confirmed / completed bookings ALWAYS block
-        if (status === 'confirmed' || status === 'completed') return true;
+        // Scheduled / Confirmed / Completed bookings ALWAYS block
+        if (status === 'scheduled' || status === 'confirmed' || status === 'completed') return true;
 
         // Pending checkout: blocks ONLY if created within 15 minutes
         if (status === 'pending' || paymentStatus === 'pending') {
@@ -3150,7 +3216,9 @@ async function startServer() {
       const allBookings = bookings || [];
       const totalBookings = allBookings.length;
       const completedSessions = allBookings.filter(b => b.status === "completed").length;
-      const upcomingSessions = allBookings.filter(b => b.status === "confirmed").length;
+      const upcomingSessions = allBookings.filter(
+        b => b.status === "scheduled" || b.status === "confirmed"
+      ).length;
 
       let totalEarnings = 0;
       let pendingEarnings = 0;
@@ -3908,21 +3976,183 @@ async function startServer() {
     }
   });
 
+  // Helper: construct BookingWorkflowDeps wired to Supabase Admin + Titan SMTP
+  function buildBookingWorkflowDeps(req: express.Request): BookingWorkflowDeps {
+    const smtpConfig = getSmtpConfig();
+    const siteUrl = (
+      process.env.APP_URL ||
+      process.env.SITE_URL ||
+      process.env.VITE_SITE_URL ||
+      req.headers.origin ||
+      `http://localhost:${PORT}`
+    ).trim();
+
+    return {
+      siteUrl,
+      isEmailConfigured: () => Boolean(smtpConfig.pass),
+      getBookingById: async (id: string) => {
+        const { data, error } = await supabaseAdminClient
+          .from("bookings")
+          .select("*, consultants(id, name, title, email, user_id)")
+          .eq("id", id)
+          .maybeSingle();
+
+        if (error) {
+          const { data: flat } = await supabaseAdminClient
+            .from("bookings")
+            .select("*")
+            .eq("id", id)
+            .maybeSingle();
+          return flat || null;
+        }
+        return data || null;
+      },
+      updateBooking: async (id: string, fields: Record<string, any>) => {
+        const { data, error } = await supabaseAdminClient
+          .from("bookings")
+          .update(fields)
+          .eq("id", id)
+          .select("*, consultants(id, name, title, email, user_id)")
+          .maybeSingle();
+
+        if (error) {
+          const msg = (error.message || "").toLowerCase();
+          const code = (error as any).code || "";
+          // Graceful fallback if optional tracking columns are missing in older schema caches
+          if (code === "PGRST204" || code === "42703" || msg.includes("column") || msg.includes("schema cache")) {
+            const coreAllowedKeys = [
+              "status",
+              "payment_status",
+              "date",
+              "time",
+              "meeting_room_id",
+              "updated_at",
+              "rejection_reason",
+            ];
+            const coreFields: Record<string, any> = {};
+            for (const k of coreAllowedKeys) {
+              if (k in fields) coreFields[k] = fields[k];
+            }
+            // If DB CHECK constraint has not been migrated yet, fall back cleanly only if constraint rejects new statuses
+            const fallbackRes = await supabaseAdminClient
+              .from("bookings")
+              .update(coreFields)
+              .eq("id", id)
+              .select("*")
+              .maybeSingle();
+
+            if (fallbackRes.error && (fallbackRes.error.message || "").toLowerCase().includes("bookings_status_check")) {
+              if (coreFields.status === "scheduled") {
+                coreFields.status = "confirmed";
+              } else if (coreFields.status === "approved_awaiting_schedule") {
+                coreFields.status = "pending";
+              }
+              const compatRes = await supabaseAdminClient
+                .from("bookings")
+                .update(coreFields)
+                .eq("id", id)
+                .select("*")
+                .maybeSingle();
+              if (compatRes.error) throw compatRes.error;
+              return compatRes.data;
+            }
+            if (fallbackRes.error) throw fallbackRes.error;
+            return fallbackRes.data;
+          }
+          throw error;
+        }
+        return data;
+      },
+      markUpiPaymentsStatus: async (bookingId, status, adminId, notes) => {
+        try {
+          const nowIso = new Date().toISOString();
+          await supabaseAdminClient
+            .from("upi_payments")
+            .update({
+              status,
+              verified_by: adminId || null,
+              verified_at: nowIso,
+              admin_notes: notes,
+              updated_at: nowIso,
+            })
+            .eq("booking_id", bookingId);
+        } catch (upiErr) {
+          console.warn("[Admin Workflow] Non-fatal UPI sync warning:", upiErr);
+        }
+      },
+      getLatestUpiPaymentPhone: async (bookingId: string) => {
+        try {
+          const { data } = await supabaseAdminClient
+            .from("upi_payments")
+            .select("customer_phone")
+            .eq("booking_id", bookingId)
+            .order("created_at", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          return data?.customer_phone || null;
+        } catch {
+          return null;
+        }
+      },
+      findConflictingBooking: async (consultantId, date, normalizedTime, excludeBookingId) => {
+        const { data: sameDay } = await supabaseAdminClient
+          .from("bookings")
+          .select("id, time, status, payment_status")
+          .eq("consultant_id", consultantId)
+          .eq("date", date)
+          .neq("id", excludeBookingId);
+
+        return (sameDay || []).find((b: any) => {
+          const st = (b.status || "").toLowerCase().trim();
+          const pst = (b.payment_status || "").toLowerCase().trim();
+          if (st !== "scheduled" && st !== "confirmed") return false;
+          if (pst === "rejected" || pst === "failed" || pst === "refunded") return false;
+          const bTime = (b.time || "").trim();
+          if (!bTime || bTime.toLowerCase() === "flexible") return false;
+          return normalizeTimeSlot(bTime) === normalizedTime;
+        }) || null;
+      },
+      sendEmail: async (msg) => {
+        const mailRes = await sendEmail({
+          from: smtpConfig.defaultFrom,
+          to: msg.to,
+          replyTo: msg.replyTo || smtpConfig.replyTo,
+          subject: msg.subject,
+          html: msg.html,
+          text: msg.text,
+        });
+        return {
+          success: mailRes.success,
+          messageId: mailRes.messageId,
+          error: mailRes.error,
+        };
+      },
+    };
+  }
+
   // Protected Admin API: Get all bookings
   app.get("/api/admin/bookings", requireAdminAuth, async (req, res) => {
     try {
-      const statusFilter = req.query.status as string;
+      const statusFilter = (req.query.status as string || "").toLowerCase().trim();
       let query = supabaseAdminClient
         .from("bookings")
         .select("*, consultants(name, title, email)")
         .order("created_at", { ascending: false });
 
-      if (statusFilter === 'pending') {
-        query = query.eq('status', 'pending').neq('payment_status', 'rejected');
+      if (statusFilter === 'pending' || statusFilter === 'pending_approval') {
+        query = query.in('status', ['pending', 'pending_approval']).neq('payment_status', 'rejected').neq('payment_status', 'paid');
+      } else if (statusFilter === 'approved_awaiting_schedule') {
+        query = query.eq('status', 'approved_awaiting_schedule').neq('payment_status', 'rejected');
+      } else if (statusFilter === 'scheduled' || statusFilter === 'meeting_scheduled') {
+        query = query.in('status', ['scheduled', 'confirmed']).neq('payment_status', 'rejected');
       } else if (statusFilter === 'confirmed') {
-        query = query.in('status', ['confirmed', 'completed']).neq('payment_status', 'rejected');
+        query = query.in('status', ['approved_awaiting_schedule', 'scheduled', 'confirmed', 'completed']).neq('payment_status', 'rejected');
+      } else if (statusFilter === 'completed') {
+        query = query.eq('status', 'completed');
       } else if (statusFilter === 'rejected') {
-        query = query.or('status.in.(rejected,cancelled),payment_status.eq.rejected');
+        query = query.or('status.eq.rejected,payment_status.eq.rejected');
+      } else if (statusFilter === 'cancelled') {
+        query = query.eq('status', 'cancelled');
       }
 
       const { data: bookings, error: bErr } = await query;
@@ -3949,6 +4179,78 @@ async function startServer() {
     } catch (err: any) {
       console.error("[Admin API] Failed to fetch bookings:", err);
       return res.status(500).json({ success: false, error: err.message, bookings: [] });
+    }
+  });
+
+  // Protected Admin API: Step 1 - Approve Booking & Payment -> Approved – Awaiting Schedule
+  app.post("/api/admin/bookings/:id/approve", requireAdminAuth, async (req, res) => {
+    try {
+      const adminUser = (req as any).adminUser;
+      const { adminNotes } = req.body || {};
+      const result = await approveBookingWorkflow(buildBookingWorkflowDeps(req), {
+        bookingId: req.params.id,
+        adminUserId: adminUser?.id || null,
+        adminNotes,
+      });
+      return res.status(result.statusCode).json(result.body);
+    } catch (err: any) {
+      console.error("[Admin API] Failed to approve booking:", err);
+      return res.status(500).json({ success: false, error: err.message || "Failed to approve booking." });
+    }
+  });
+
+  // Protected Admin API: Reject Booking / Payment
+  app.post("/api/admin/bookings/:id/reject", requireAdminAuth, async (req, res) => {
+    try {
+      const adminUser = (req as any).adminUser;
+      const { reason, notifyClient } = req.body || {};
+      const result = await rejectBookingWorkflow(buildBookingWorkflowDeps(req), {
+        bookingId: req.params.id,
+        adminUserId: adminUser?.id || null,
+        reason,
+        notifyClient: notifyClient !== false,
+      });
+      return res.status(result.statusCode).json(result.body);
+    } catch (err: any) {
+      console.error("[Admin API] Failed to reject booking:", err);
+      return res.status(500).json({ success: false, error: err.message || "Failed to reject booking." });
+    }
+  });
+
+  // Protected Admin API: Step 2 - Save Confirmed Meeting Schedule (or Reschedule) & Notify Consultant
+  app.post("/api/admin/bookings/:id/schedule", requireAdminAuth, async (req, res) => {
+    try {
+      const adminUser = (req as any).adminUser;
+      const { date, time, adminNotes, expectedScheduleVersion, sendClientEmail } = req.body || {};
+      const result = await scheduleBookingWorkflow(buildBookingWorkflowDeps(req), {
+        bookingId: req.params.id,
+        adminUserId: adminUser?.id || null,
+        date,
+        time,
+        adminNotes,
+        expectedScheduleVersion,
+        sendClientEmail: sendClientEmail !== false,
+      });
+      return res.status(result.statusCode).json(result.body);
+    } catch (err: any) {
+      console.error("[Admin API] Failed to schedule booking:", err);
+      return res.status(500).json({ success: false, error: err.message || "Failed to save meeting schedule." });
+    }
+  });
+
+  // Protected Admin API: Retry / Resend Consultant Schedule Email
+  app.post("/api/admin/bookings/:id/resend-schedule-email", requireAdminAuth, async (req, res) => {
+    try {
+      const { force, includeClient } = req.body || {};
+      const result = await resendScheduleEmailWorkflow(buildBookingWorkflowDeps(req), {
+        bookingId: req.params.id,
+        force: Boolean(force),
+        includeClient: Boolean(includeClient),
+      });
+      return res.status(result.statusCode).json(result.body);
+    } catch (err: any) {
+      console.error("[Admin API] Failed to resend schedule email:", err);
+      return res.status(500).json({ success: false, error: err.message || "Failed to resend schedule email." });
     }
   });
 
@@ -4422,8 +4724,8 @@ async function startServer() {
             userName: booking.name || "Client",
             userEmail: booking.email,
             consultantName: consultantObj?.name || "Consultant",
-            date: booking.date,
-            time: booking.time || "Flexible",
+            date: booking.date || null,
+            time: booking.time || null,
             reason: reason || booking.rejection_reason || "Unable to confirm consultation booking at this time.",
           };
         }
@@ -4788,6 +5090,22 @@ async function startServer() {
             });
           }
 
+          const bStatus = String(booking.status || "").toLowerCase().trim();
+          if (
+            bStatus === "pending" ||
+            bStatus === "pending_approval" ||
+            bStatus === "approved_awaiting_schedule" ||
+            !booking.date ||
+            !booking.time ||
+            String(booking.time).trim().toLowerCase() === "flexible"
+          ) {
+            return res.status(409).json({
+              success: false,
+              error: "Booking confirmation email cannot be sent until admin schedules a confirmed date and time.",
+              code: "SCHEDULE_REQUIRED",
+            });
+          }
+
           const meetingRoomId = booking.meeting_room_id || `foundarly-${booking.id}`;
           const consultantObj = Array.isArray(booking.consultants) ? booking.consultants[0] : booking.consultants;
 
@@ -4798,7 +5116,7 @@ async function startServer() {
             consultantName: consultantObj?.name || "Consultant",
             consultantEmail: consultantObj?.email || null,
             date: booking.date,
-            time: booking.time || "Flexible",
+            time: booking.time,
             duration: booking.session_duration || 60,
             meetingLink: `${siteUrl}/meeting/${meetingRoomId}`,
             meetingRoomId,
@@ -4812,6 +5130,14 @@ async function startServer() {
             error: `Failed to retrieve booking data: ${fetchError.message}`,
           });
         }
+      }
+
+      if (!dataToSend.date || !dataToSend.time || String(dataToSend.time).trim().toLowerCase() === "flexible") {
+        return res.status(409).json({
+          success: false,
+          error: "Booking confirmation email requires a confirmed meeting date and time.",
+          code: "SCHEDULE_REQUIRED",
+        });
       }
 
       if (!dataToSend.userEmail || !dataToSend.userEmail.includes("@")) {

@@ -5,6 +5,7 @@ import {
   EmailApplicationApprovedData,
   EmailApplicationRejectedData,
 } from '@/utils/emailTemplates';
+import { hasConfirmedSchedule } from '@/utils/bookingLifecycle';
 
 export interface EmailSendResult {
   success: boolean;
@@ -50,6 +51,19 @@ export const emailService = {
         return { success: false, error: errorMsg };
       }
 
+      const rawStatus = (booking.status || '').toLowerCase().trim();
+      if (
+        rawStatus === 'pending' ||
+        rawStatus === 'pending_approval' ||
+        rawStatus === 'approved_awaiting_schedule' ||
+        !hasConfirmedSchedule(booking)
+      ) {
+        return {
+          success: false,
+          error: 'Meeting schedule must be confirmed by admin before sending confirmation emails.',
+        };
+      }
+
       if (!booking.email || !validateEmail(booking.email)) {
         const errorMsg = `Recipient email address "${booking.email || ''}" is invalid in booking record.`;
         console.error('[EmailService]', errorMsg);
@@ -67,7 +81,7 @@ export const emailService = {
         userEmail: booking.email.toLowerCase().trim(),
         consultantName: consultantObj?.name || 'Consultant',
         consultantEmail: consultantObj?.email || null,
-        date: booking.date,
+        date: booking.date || '',
         time: booking.time || 'Flexible',
         duration: booking.session_duration || 60,
         meetingLink,

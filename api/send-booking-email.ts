@@ -128,8 +128,8 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
           userName: booking.name || 'Client',
           userEmail: booking.email,
           consultantName: consultantObj?.name || 'Consultant',
-          date: booking.date,
-          time: booking.time || 'Flexible',
+          date: booking.date || null,
+          time: booking.time || null,
           reason: reason || booking.rejection_reason || 'Unable to confirm consultation booking at this time.',
         };
       }
@@ -368,6 +368,22 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
           });
         }
 
+        const bookingStatus = String(booking.status || '').toLowerCase().trim();
+        if (
+          bookingStatus === 'pending' ||
+          bookingStatus === 'pending_approval' ||
+          bookingStatus === 'approved_awaiting_schedule' ||
+          !booking.date ||
+          !booking.time ||
+          String(booking.time).trim().toLowerCase() === 'flexible'
+        ) {
+          return res.status(409).json({
+            success: false,
+            error: 'Booking confirmation email cannot be sent until admin schedules a confirmed date and time.',
+            code: 'SCHEDULE_REQUIRED',
+          });
+        }
+
         const meetingRoomId = booking.meeting_room_id || `foundarly-${booking.id}`;
         const consultantObj = Array.isArray(booking.consultants) ? booking.consultants[0] : booking.consultants;
 
@@ -378,7 +394,7 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
           consultantName: consultantObj?.name || 'Consultant',
           consultantEmail: consultantObj?.email || null,
           date: booking.date,
-          time: booking.time || 'Flexible',
+          time: booking.time,
           duration: booking.session_duration || 60,
           meetingLink: emailData?.meetingLink && emailData.meetingLink.startsWith('http')
             ? emailData.meetingLink
@@ -394,6 +410,14 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
           error: `Failed to retrieve booking data: ${fetchError.message}`,
         });
       }
+    }
+
+    if (!dataToSend.date || !dataToSend.time || String(dataToSend.time).trim().toLowerCase() === 'flexible') {
+      return res.status(409).json({
+        success: false,
+        error: 'Booking confirmation email requires a confirmed meeting date and time.',
+        code: 'SCHEDULE_REQUIRED',
+      });
     }
 
     if (!dataToSend.userEmail || !dataToSend.userEmail.includes('@')) {

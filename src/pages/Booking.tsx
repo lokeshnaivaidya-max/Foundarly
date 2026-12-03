@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Shield, CheckCircle, CreditCard, Lock, Clock, Calendar, Tag, Check, AlertCircle } from "lucide-react";
+import { Shield, CheckCircle, CreditCard, Lock, Clock, Tag, Check, AlertCircle, CalendarClock } from "lucide-react";
 import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -24,11 +24,9 @@ import { BookingSEO } from "@/components/SEO";
 import { 
   validateEmail, 
   sanitizeString, 
-  checkRateLimit,
   checkClientRateLimit,
   secureLog 
 } from "@/utils/security";
-import { generateAvailableSlots, getNowInIST, TimeSlot } from "@/utils/timeSlots";
 
 function Particle({ x, y, size, delay, dur }: { x: string; y: string; size: number; delay: number; dur: number }) {
   return (
@@ -53,14 +51,10 @@ export default function BookingPage() {
     name: "", 
     email: "", 
     consultant_id: "", 
-    date: "", 
-    time: "", 
     message: "", 
     session_duration: 60 
   });
   const [selectedConsultant, setSelectedConsultant] = useState<any>(null);
-  const [availableSlots, setAvailableSlots] = useState<TimeSlot[]>([]);
-  const [slotsLoading, setSlotsLoading] = useState(false);
 
   // Referral code state
   const [referralInput, setReferralInput] = useState("");
@@ -78,13 +72,6 @@ export default function BookingPage() {
   const rotateX = useTransform(mouseY, [-300, 300], [4, -4]);
   const rotateY = useTransform(mouseX, [-300, 300], [-4, 4]);
   const formRef = useRef<HTMLDivElement>(null);
-
-  // India Standard Time (IST) calendar dates for booking
-  const todayIstStr = getNowInIST().dateStr;
-  const tomorrowIstStr = (() => {
-    const d = new Date(Date.now() + 24 * 60 * 60 * 1000);
-    return getNowInIST(d).dateStr;
-  })();
 
   // If user is not logged in when submitting, handleSubmit prompts login.
   // We do not abruptly bounce users away from the Booking page after 3 seconds.
@@ -119,52 +106,6 @@ export default function BookingPage() {
     if (formData.consultant_id && consultants) setSelectedConsultant(consultants.find(c => c.id === formData.consultant_id) || null);
     else setSelectedConsultant(null);
   }, [formData.consultant_id, consultants]);
-
-  // Load available time slots whenever consultant, date, or session duration changes
-  useEffect(() => {
-    let isCancelled = false;
-
-    async function loadSlots() {
-      if (!formData.consultant_id || !formData.date) {
-        setAvailableSlots([]);
-        return;
-      }
-
-      setSlotsLoading(true);
-      try {
-        const booked = await bookingsService.getBookedSlots(formData.consultant_id, formData.date);
-        if (isCancelled) return;
-
-        const slots = generateAvailableSlots({
-          consultant: selectedConsultant,
-          dateStr: formData.date,
-          preferredTime: selectedConsultant?.preferred_time,
-          bookedSlots: booked,
-          sessionDuration: formData.session_duration || 60,
-        });
-
-        setAvailableSlots(slots);
-
-        // If currently chosen time is invalid or unavailable in the new slots, reset it
-        if (formData.time) {
-          const match = slots.find(s => s.time === formData.time);
-          if (!match || !match.available) {
-            setFormData(prev => ({ ...prev, time: "" }));
-          }
-        }
-      } catch (err) {
-        console.warn("[BookingPage] Failed to fetch time slots:", err);
-        if (!isCancelled) setAvailableSlots([]);
-      } finally {
-        if (!isCancelled) setSlotsLoading(false);
-      }
-    }
-
-    loadSlots();
-    return () => {
-      isCancelled = true;
-    };
-  }, [formData.consultant_id, formData.date, selectedConsultant, formData.session_duration]);
 
   const sessionPrice = (formData.session_duration === 30 && selectedConsultant?.pricing_30)
     ? selectedConsultant.pricing_30
@@ -220,39 +161,10 @@ export default function BookingPage() {
       return; 
     }
 
-    // 1. Validate inputs FIRST - client-side errors, missing fields, or slot choices NEVER consume booking limits
+    // 1. Validate inputs FIRST - client selects consultant only; date & time are finalized manually after approval
     if (!formData.consultant_id) { 
       toast.error("Please select a consultant"); 
       return; 
-    }
-    if (!formData.date) { 
-      toast.error("Please select a preferred date"); 
-      return; 
-    }
-
-    // Validate date is not in the past in India Standard Time
-    const istDateToday = getNowInIST().dateStr;
-    if (formData.date < istDateToday) {
-      toast.error("Please select a valid date (today or future in IST)");
-      return;
-    }
-
-    if (!formData.time || formData.time.toLowerCase() === "flexible") { 
-      toast.error("Please select an available consultation time slot"); 
-      return; 
-    }
-
-    // Verify selected slot is actually available
-    const chosenSlot = availableSlots.find(s => s.time === formData.time);
-    if (!chosenSlot || !chosenSlot.available) {
-      toast.error(
-        chosenSlot?.reason === 'past'
-          ? "The selected time slot has already passed today in IST. Please select a future time slot."
-          : chosenSlot?.reason === 'booked'
-          ? "The selected time slot is already booked for this consultant. Please choose another slot."
-          : "The selected time slot is unavailable. Please select another slot or future date."
-      );
-      return;
     }
 
     if (!validateEmail(formData.email)) {
@@ -274,24 +186,13 @@ export default function BookingPage() {
     setPaymentProcessing(true);
     
     try {
-      console.log("[BookingPage.handleSubmit] Initiating booking creation in Supabase...", {
-        user_id: user?.id,
-        consultant_id: formData.consultant_id,
-        name: formData.name,
-        email: formData.email,
-        date: formData.date,
-        time: formData.time,
-        session_duration: formData.session_duration,
-        session_price: sessionPrice
-      });
-
       const booking = await bookingsService.create({
         user_id: user?.id || null, 
         consultant_id: formData.consultant_id, 
         name: sanitizeString(formData.name), 
         email: formData.email.toLowerCase().trim(),
-        date: formData.date, 
-        time: formData.time, 
+        date: null,
+        time: null,
         message: formData.message ? sanitizeString(formData.message) : null,
         session_duration: formData.session_duration, 
         session_price: effectivePrice, 
@@ -417,7 +318,7 @@ export default function BookingPage() {
           </motion.div>
           <motion.p className="mt-5 text-muted-foreground max-w-md mx-auto text-sm md:text-base"
             initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, delay: 0.5 }}>
-            Private 1-on-1 sessions with verified experts. Secure payment, instant confirmation.
+            Select your consultant and complete payment. Once approved, our team coordinates with your consultant and calls you to finalize your meeting date and time.
           </motion.p>
         </div>
       </section>
@@ -443,7 +344,7 @@ export default function BookingPage() {
                 </p>
                 <div className="flex gap-3 justify-center">
                   <Button onClick={() => navigate(isAdmin ? '/admin' : isConsultant ? '/consultant/dashboard' : '/my-bookings')} className="glow-gold-sm">View My Bookings</Button>
-                  <Button variant="outline" onClick={() => { setSubmitted(false); setFormData({ name: "", email: "", consultant_id: "", date: "", message: "", session_duration: 60 }); }}>
+                  <Button variant="outline" onClick={() => { setSubmitted(false); setFormData({ name: "", email: "", consultant_id: "", message: "", session_duration: 60 }); }}>
                     Book Another
                   </Button>
                 </div>
@@ -552,126 +453,20 @@ export default function BookingPage() {
                   </motion.div>
                 )}
 
-                {/* Preferred Date */}
-                <div className="space-y-2">
-                  <label className="text-sm font-medium text-foreground flex items-center gap-1.5 block">
-                    <Calendar className="h-3.5 w-3.5 text-primary" /> Preferred Date *
-                  </label>
-                  <Input required type="date" className="bg-secondary border-border focus:border-primary/50 w-full"
-                    value={formData.date} onChange={(e) => handleChange("date", e.target.value)}
-                    min={todayIstStr} />
-                </div>
-
-                {/* Preferred Time / Available Time Slots */}
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between flex-wrap gap-2">
-                    <label className="text-sm font-medium text-foreground flex items-center gap-1.5 block">
-                      <Clock className="h-3.5 w-3.5 text-primary" /> Preferred Time / Available Time Slots *
-                    </label>
-                    {selectedConsultant?.preferred_time && (
-                      <span className="text-[11px] bg-primary/10 text-primary border border-primary/20 px-2.5 py-0.5 rounded-full font-medium">
-                        Window: {selectedConsultant.preferred_time}
-                      </span>
-                    )}
+                {/* Manual Scheduling Workflow Info */}
+                <div className="bg-primary/5 border border-primary/20 rounded-xl p-4 space-y-2.5">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                    <CalendarClock className="h-4 w-4 text-primary shrink-0" />
+                    <span>No Date or Time Needed Now</span>
                   </div>
-
-                  {!formData.consultant_id ? (
-                    <div className="p-4 rounded-xl border border-dashed border-border bg-secondary/20 text-xs text-muted-foreground text-center">
-                      Please select a consultant first to view available time slots.
-                    </div>
-                  ) : !formData.date ? (
-                    <div className="p-4 rounded-xl border border-dashed border-border bg-secondary/20 text-xs text-muted-foreground text-center">
-                      Please select a preferred date to view available time slots.
-                    </div>
-                  ) : slotsLoading ? (
-                    <div className="p-6 rounded-xl border border-border bg-secondary/20 flex items-center justify-center gap-2.5 text-xs text-muted-foreground">
-                      <span className="w-4 h-4 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
-                      <span>Checking consultant schedule & bookings...</span>
-                    </div>
-                  ) : availableSlots.length === 1 && (availableSlots[0].reason === 'holiday' || availableSlots[0].reason === 'unavailable_day') ? (
-                    <div className="p-4 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs text-amber-500 text-center space-y-1">
-                      <p className="font-semibold flex items-center justify-center gap-1.5">
-                        <Clock size={14} />
-                        {availableSlots[0].reason === 'holiday' ? 'Consultant Holiday / Blocked Date' : 'Consultant Day Off'}
-                      </p>
-                      <p className="text-muted-foreground text-[11px]">
-                        {availableSlots[0].label || 'No consultation slots available on this date. Please choose another date.'}
-                      </p>
-                    </div>
-                  ) : availableSlots.length === 0 ? (
-                    <div className="p-4 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs text-amber-500 text-center space-y-1">
-                      <p className="font-semibold">No time slots configured</p>
-                      <p className="text-muted-foreground text-[11px]">
-                        No consultation slots available for this date. Please choose another date.
-                      </p>
-                    </div>
-                  ) : availableSlots.every(s => !s.available) ? (
-                    <div className="p-4 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs text-amber-500 text-center space-y-2">
-                      <p className="font-semibold text-sm">
-                        {formData.date === todayIstStr
-                          ? "All time slots for today have passed or are booked"
-                          : `All slots unavailable for ${formData.date}`}
-                      </p>
-                      <p className="text-muted-foreground text-[11px]">
-                        {formData.date === todayIstStr
-                          ? `All scheduled consultation slots for today (${formData.date}) have already passed in IST or are reserved. Please select tomorrow or a future date.`
-                          : `All time slots for ${formData.date} are either booked or have passed. Please select another date.`}
-                      </p>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => handleChange("date", tomorrowIstStr)}
-                        className="mt-1 text-xs border-amber-500/40 hover:bg-amber-500/20 text-foreground cursor-pointer"
-                      >
-                        Select Tomorrow ({tomorrowIstStr})
-                      </Button>
-                    </div>
-                  ) : (
-                    <div className="space-y-2">
-                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
-                        {availableSlots.map((slot) => {
-                          const isSelected = formData.time === slot.time;
-                          const isUnavailable = !slot.available;
-
-                          return (
-                            <button
-                              key={slot.time}
-                              type="button"
-                              disabled={isUnavailable}
-                              onClick={() => handleChange("time", slot.time)}
-                              title={
-                                slot.reason === 'booked' ? 'This slot is already booked' :
-                                slot.reason === 'past' ? 'This slot has already passed today' :
-                                `Select ${slot.label}`
-                              }
-                              className={`p-2.5 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-0.5 relative ${
-                                isSelected
-                                  ? "bg-primary text-primary-foreground border-primary font-bold shadow-md ring-2 ring-primary/40 glow-gold-sm"
-                                  : isUnavailable
-                                  ? "bg-secondary/20 border-border/40 text-muted-foreground/40 cursor-not-allowed opacity-60"
-                                  : "bg-secondary/60 border-border text-foreground hover:border-primary/50 hover:bg-secondary/90 cursor-pointer"
-                              }`}
-                            >
-                              <span className={`text-xs font-semibold ${isUnavailable ? "line-through" : ""}`}>
-                                {slot.time}
-                              </span>
-                              <span className="text-[10px] opacity-75">
-                                {isUnavailable
-                                  ? (slot.reason === 'booked' ? 'Booked' : 'Past')
-                                  : 'IST'}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                      {formData.time && (
-                        <p className="text-[11px] text-emerald-500 font-medium flex items-center gap-1 mt-1">
-                          <Check size={12} /> Selected Slot: <span className="font-bold">{formData.time} IST</span> ({formData.session_duration} min consultation)
-                        </p>
-                      )}
-                    </div>
-                  )}
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    You only need to choose your consultant and session duration today. After you complete payment:
+                  </p>
+                  <ul className="text-xs text-muted-foreground space-y-1.5 pl-4 list-disc">
+                    <li>Your booking enters <span className="text-foreground font-medium">Pending Admin Approval</span> while your payment is verified.</li>
+                    <li>Once approved, our team checks your consultant&apos;s availability and <span className="text-foreground font-medium">calls you personally</span> to agree on a convenient date and time.</li>
+                    <li>Your confirmed schedule appears in <span className="text-foreground font-medium">My Bookings</span>, and the private meeting room unlocks 5 minutes before the session.</li>
+                  </ul>
                 </div>
 
                 {/* Message */}
@@ -768,13 +563,7 @@ der-primary/50"
                   type="submit"
                   size="lg"
                   className="w-full glow-gold py-6 text-base"
-                  disabled={
-                    paymentProcessing ||
-                    !selectedConsultant ||
-                    !formData.date ||
-                    !formData.time ||
-                    (availableSlots.length > 0 && availableSlots.every(s => !s.available))
-                  }
+                  disabled={paymentProcessing || !selectedConsultant}
                 >
                   {paymentProcessing ? (
                     <span className="flex items-center gap-2">
@@ -783,23 +572,17 @@ der-primary/50"
                     </span>
                   ) : !selectedConsultant ? (
                     "Please Select a Consultant"
-                  ) : !formData.date ? (
-                    "Please Select a Preferred Date"
-                  ) : availableSlots.length > 0 && availableSlots.every(s => !s.available) ? (
-                    "Please Select an Available Future Date"
-                  ) : !formData.time ? (
-                    "Select an Available Time Slot to Continue"
                   ) : (
                     <span className="flex items-center gap-2">
                       <CreditCard className="h-4 w-4" />
-                      Pay {selectedConsultant ? formatPrice(effectivePrice) : ""} & Confirm Booking
+                      Proceed to Pay {selectedConsultant ? formatPrice(effectivePrice) : ""} & Request Booking
                     </span>
                   )}
                 </Button>
 
                 <div className="flex items-center gap-2 justify-center text-xs text-muted-foreground">
                   <Lock size={12} className="text-primary" />
-                  <span>Secured by Razorpay · 100% safe & encrypted</span>
+                  <span>Verified payment flow · Schedule coordinated directly after approval</span>
                   <Shield size={12} className="text-primary" />
                 </div>
               </form>

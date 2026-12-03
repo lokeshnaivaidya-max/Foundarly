@@ -191,7 +191,7 @@ export const consultantDashboardService = {
       const bookings = await this.getConsultantBookings(userParam);
       const totalBookings = bookings.length;
       const completedSessions = bookings.filter((b) => b.status === "completed").length;
-      const upcomingSessions = bookings.filter((b) => b.status === "confirmed").length;
+      const upcomingSessions = bookings.filter((b) => b.status === "scheduled" || b.status === "confirmed").length;
 
       let totalEarnings = 0;
       let pendingEarnings = 0;
@@ -266,8 +266,7 @@ export const consultantDashboardService = {
       .from("bookings")
       .select("*")
       .eq("consultant_id", consultant.id)
-      .order("date", { ascending: false })
-      .order("time", { ascending: false });
+      .order("created_at", { ascending: false });
 
     if (error) {
       console.error("Error fetching consultant bookings from Supabase:", error);
@@ -276,7 +275,7 @@ export const consultantDashboardService = {
 
     return (data || []).map((b: any) => ({
       ...b,
-      meeting_room_id: b.meeting_room_id || (b.id ? (b.id.startsWith("foundarly-") ? b.id : `foundarly-${b.id}`) : ""),
+      meeting_room_id: b.meeting_room_id || null,
       consultant_name: consultant.name,
       consultant_earnings: b.consultant_earnings ?? (b.session_price ? Math.round(b.session_price * 0.8) : 0),
       payout_status: b.payout_status || "pending",
@@ -521,13 +520,13 @@ export const consultantDashboardService = {
         }
       }
 
-      // Fetch confirmed bookings
+      // Fetch confirmed / scheduled bookings
       const todayIST = getNowInIST().dateStr;
       const { data: confirmedBookings = [] } = await supabase
         .from("bookings")
         .select("id, name, email, date, time, status, session_duration")
         .eq("consultant_id", consultant.id)
-        .eq("status", "confirmed")
+        .in("status", ["scheduled", "confirmed"])
         .gte("date", todayIST)
         .order("date", { ascending: true });
 
@@ -594,13 +593,13 @@ export const consultantDashboardService = {
         return { success: false, error: validation.error };
       }
 
-      // Check confirmed bookings safeguard
+      // Check scheduled / confirmed bookings safeguard
       const todayIST = getNowInIST().dateStr;
       const { data: confirmedBookings = [] } = await supabase
         .from("bookings")
         .select("id, name, email, date, time, status, session_duration")
         .eq("consultant_id", consultant.id)
-        .eq("status", "confirmed")
+        .in("status", ["scheduled", "confirmed"])
         .gte("date", todayIST);
 
       const conflictCheck = validateConfirmedBookingConflicts(settings, (confirmedBookings as any) || []);

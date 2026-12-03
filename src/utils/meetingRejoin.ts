@@ -78,11 +78,26 @@ export function parseTimeString(timeStr?: string | null): { hours: number; minut
 
 export const APP_TIMEZONE_OFFSET_MS = 330 * 60 * 1000; // 5 hours 30 mins (Asia/Kolkata, UTC+05:30)
 
+export function hasValidBookingSchedule(booking?: {
+  date?: string | null;
+  time?: string | null;
+} | null): boolean {
+  if (!booking) return false;
+  const dateStr = typeof booking.date === 'string' ? booking.date.trim() : '';
+  const timeStr = typeof booking.time === 'string' ? booking.time.trim() : '';
+  if (!dateStr || !timeStr) return false;
+  const lowerTime = timeStr.toLowerCase();
+  if (lowerTime === 'flexible' || lowerTime === 'tbd' || lowerTime === 'not scheduled') {
+    return false;
+  }
+  return true;
+}
+
 /**
  * Robustly parses a booking record into its session timing coordinates.
  */
 export function parseSessionTimes(booking: {
-  date: string;
+  date?: string | null;
   time?: string | null;
   session_duration?: number | null;
   meeting_started_at?: string | null;
@@ -100,7 +115,7 @@ export function parseSessionTimes(booking: {
 
   // Canonical IST parsing parity with parseBookingDateTime for all app booking slots
   let scheduledStart: Date | null = null;
-  if (isISTSlot) {
+  if (isISTSlot && booking.date) {
     scheduledStart = parseBookingDateTime(booking.date, booking.time);
   }
 
@@ -120,12 +135,13 @@ export function parseSessionTimes(booking: {
         scheduledStart = new Date(`${booking.date}T${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:00Z`);
       }
     } else {
-      scheduledStart = new Date();
+      // Unscheduled bookings default far in the future so they never accidentally appear live
+      scheduledStart = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
     }
   }
 
   if (!scheduledStart || isNaN(scheduledStart.getTime())) {
-    scheduledStart = new Date();
+    scheduledStart = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
   }
 
   const scheduledEnd = new Date(scheduledStart.getTime() + durationMs);
@@ -166,7 +182,7 @@ export function parseSessionTimes(booking: {
  */
 export function calculateRejoinEligibility(
   booking: {
-    date: string;
+    date?: string | null;
     time?: string | null;
     session_duration?: number | null;
     status?: string | null;
@@ -181,12 +197,14 @@ export function calculateRejoinEligibility(
   const scheduledEndMs = scheduledEnd.getTime();
   const joinWindowStartMs = joinWindowStart.getTime();
   const rejoinDeadlineMs = rejoinDeadline.getTime();
+  const normalizedStatus = (booking.status || '').toLowerCase().trim();
+  const normalizedPaymentStatus = (booking.payment_status || '').toLowerCase().trim();
 
   const isRejectedOrCancelled = (
-    booking.status === 'cancelled' ||
-    booking.status === 'rejected' ||
-    booking.payment_status === 'rejected' ||
-    booking.payment_status === 'failed'
+    normalizedStatus === 'cancelled' ||
+    normalizedStatus === 'rejected' ||
+    normalizedPaymentStatus === 'rejected' ||
+    normalizedPaymentStatus === 'failed'
   );
 
   // Cancelled/rejected bookings are never joinable
@@ -202,9 +220,29 @@ export function calculateRejoinEligibility(
     };
   }
 
+  // Pending approval, awaiting schedule, or bookings without a confirmed date/time are never joinable
+  const isPendingOrAwaitingSchedule = (
+    normalizedStatus === 'pending' ||
+    normalizedStatus === 'pending_approval' ||
+    normalizedStatus === 'approved_awaiting_schedule' ||
+    !hasValidBookingSchedule(booking)
+  );
+
+  if (isPendingOrAwaitingSchedule) {
+    return {
+      sessionStatus: 'upcoming',
+      canJoin: false,
+      isRejoin: false,
+      rejoinDeadline,
+      rejoinDaysRemaining: 7,
+      rejoinTimeRemainingMs: REJOIN_WINDOW_MS,
+      timeUntilStartMs: Math.max(0, joinWindowStartMs - nowMs),
+    };
+  }
+
   // If the booking is already marked completed or has an explicit meeting ended timestamp,
   // it has completed its live consultation and enters the 7-day post-meeting rejoin window.
-  if ((booking.status === 'completed' || Boolean(booking.meeting_ended_at)) && nowMs <= rejoinDeadlineMs) {
+  if ((normalizedStatus === 'completed' || Boolean(booking.meeting_ended_at)) && nowMs <= rejoinDeadlineMs) {
     const remainingMs = Math.max(0, rejoinDeadlineMs - nowMs);
     const daysRemaining = Math.max(1, Math.ceil(remainingMs / (24 * 60 * 60 * 1000)));
 
@@ -289,6 +327,8 @@ export function validateParticipantAccess(
     consultant_id?: string | null;
     status?: string | null;
     payment_status?: string | null;
+    date?: string | null;
+    time?: string | null;
   },
   consultant?: {
     id?: string | null;
@@ -309,9 +349,11 @@ export function validateParticipantAccess(
   const userEmail = (user.email || '').trim().toLowerCase();
   const bookingEmail = (booking.email || '').trim().toLowerCase();
   const consultantEmail = (consultant?.email || '').trim().toLowerCase();
+  const status = (booking.status || '').toLowerCase().trim();
+  const paymentStatus = (booking.payment_status || '').toLowerCase().trim();
 
   // Booking lifecycle checks
-  if (booking.status === 'cancelled' || booking.status === 'rejected' || booking.payment_status === 'rejected') {
+  if (status === 'cancelled' || status === 'rejected' || paymentStatus === 'rejected') {
     return {
       authorized: false,
       role: null,
@@ -320,12 +362,31 @@ export function validateParticipantAccess(
     };
   }
 
-  if (booking.status === 'pending') {
+  if (status === 'pending' || status === 'pending_approval') {
     return {
       authorized: false,
       role: null,
-      reason: 'This consultation is pending verification and has not been confirmed yet.',
+      reason: 'This consultation is pending admin approval and has not been scheduled yet.',
       code: 'BOOKING_PENDING',
+    };
+  }
+
+  if (status === 'approved_awaiting_schedule') {
+    return {
+      authorized: false,
+      role: null,
+      reason: 'Your booking is approved and awaiting manual meeting date and time scheduling by an administrator. The meeting room will become accessible around your confirmed schedule.',
+      code: 'AWAITING_SCHEDULE',
+    };
+  }
+
+  const hasExplicitScheduleProps = ('date' in booking) || ('time' in booking);
+  if (hasExplicitScheduleProps && !hasValidBookingSchedule(booking) && status !== 'completed') {
+    return {
+      authorized: false,
+      role: null,
+      reason: 'A confirmed meeting date and time have not been assigned yet. The meeting room will open around your confirmed schedule.',
+      code: 'AWAITING_SCHEDULE',
     };
   }
 
@@ -335,11 +396,11 @@ export function validateParticipantAccess(
   }
 
   // Payment verification check: Only admin-confirmed paid bookings unlock meeting rooms
-  if (booking.payment_status !== 'paid') {
+  if (paymentStatus !== 'paid') {
     return {
       authorized: false,
       role: null,
-      reason: 'This consultation is awaiting administrator payment verification. Meeting access will unlock once payment is confirmed.',
+      reason: 'This consultation is awaiting administrator payment verification. Meeting access will unlock once payment is confirmed and scheduled.',
       code: 'PAYMENT_PENDING',
     };
   }

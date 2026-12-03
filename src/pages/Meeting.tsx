@@ -785,6 +785,7 @@ export default function MeetingPage() {
           title: accessResult.code === 'REJOIN_EXPIRED' ? '7-Day Follow-Up Window Expired' :
                  accessResult.code === 'ROOM_NOT_FOUND' ? 'Meeting Session Not Found' :
                  accessResult.code === 'BOOKING_CANCELLED' ? 'Consultation Cancelled' :
+                 accessResult.code === 'AWAITING_SCHEDULE' ? 'Meeting Schedule Pending' :
                  accessResult.code === 'BOOKING_PENDING' ? 'Consultation Pending Verification' :
                  'Access Denied',
           message: accessResult.error || 'You are not authorized to access this meeting session.',
@@ -813,7 +814,13 @@ export default function MeetingPage() {
       let effectiveCanJoin = Boolean(accessResult.canJoin);
       let effectiveStatus = accessResult.sessionStatus as any;
 
-      if (accessResult.booking?.date && accessResult.booking?.time && accessResult.booking?.status === 'confirmed' && accessResult.booking?.payment_status === 'paid') {
+      if (
+        accessResult.booking?.date &&
+        accessResult.booking?.time &&
+        accessResult.booking?.time !== 'Flexible' &&
+        (accessResult.booking?.status === 'scheduled' || accessResult.booking?.status === 'confirmed') &&
+        (accessResult.booking?.payment_status === 'paid' || accessResult.booking?.payment_status === 'verified')
+      ) {
         const localStatus = getMeetingStatus(accessResult.booking.date, accessResult.booking.time, accessResult.booking.session_duration || 60);
         if (localStatus === 'live') {
           effectiveCanJoin = true;
@@ -1208,13 +1215,19 @@ export default function MeetingPage() {
       return;
     }
 
-    const isHost = userRole === 'consultant' || profile?.role === 'consultant' || profile?.is_consultant;
-    if (!canJoin && !isRejoinSession && !isAdmitted && status !== 'live' && status !== 'rejoin_eligible') {
-      const isCurrentlyLive = Boolean(booking?.date && booking?.time && getMeetingStatus(booking.date, booking.time, booking.session_duration || 60) === 'live');
-      if (!isCurrentlyLive && !isHost && !isAdmitted) {
-        toast.error("Meeting can only be joined during the active session or 7-day follow-up window.");
-        return;
-      }
+    const hasConfirmedTime = Boolean(
+      booking?.date &&
+      booking?.time &&
+      !['flexible', 'tbd', 'not scheduled'].includes(String(booking.time).toLowerCase())
+    );
+    const isCurrentlyLive = Boolean(
+      hasConfirmedTime &&
+      getMeetingStatus(booking.date!, booking.time!, booking.session_duration || 60) === 'live'
+    );
+    const isAllowedWindow = canJoin || isRejoinSession || status === 'live' || status === 'rejoin_eligible' || isCurrentlyLive;
+    if (!isAllowedWindow) {
+      toast.error("Meeting room unlocks 5 minutes before the confirmed scheduled start time.");
+      return;
     }
 
     // Prevent duplicate / concurrent Start Meeting clicks from initializing
@@ -1508,13 +1521,26 @@ export default function MeetingPage() {
     } finally {
       startCallInFlightRef.current = false;
     }
-  }, [booking, effectiveRoomId, user, videoOff, muted, canJoin, isRejoinSession, isAdmitted, status, userRole, profile, callStarted]);
+  }, [booking, effectiveRoomId, user, videoOff, muted, canJoin, isRejoinSession, status, userRole, callStarted, hasJoinedBefore]);
 
   useEffect(() => {
     startCallRef.current = startCall;
   }, [startCall]);
 
   const handleAdmitAndJoin = useCallback(async () => {
+    const hasConfirmedTime = Boolean(
+      booking?.date &&
+      booking?.time &&
+      !['flexible', 'tbd', 'not scheduled'].includes(String(booking.time).toLowerCase())
+    );
+    const isCurrentlyLive = Boolean(
+      hasConfirmedTime &&
+      getMeetingStatus(booking!.date!, booking!.time!, booking?.session_duration || 60) === 'live'
+    );
+    if (!canJoin && !isRejoinSession && status !== 'live' && status !== 'rejoin_eligible' && !isCurrentlyLive) {
+      toast.error("Meeting room unlocks 5 minutes before the confirmed scheduled start time.");
+      return;
+    }
     console.log("=== ADMIT CLIENT & START MEETING ===");
     toast.info("Admitting participant and starting meeting...");
     if (waitingRoomChannelRef.current) {
@@ -1533,7 +1559,7 @@ export default function MeetingPage() {
     }
     setIsAdmitted(true);
     await startCall();
-  }, [user?.id, startCall]);
+  }, [booking, canJoin, isRejoinSession, status, user?.id, startCall]);
 
   const endCall = async () => {
     try {
@@ -1869,8 +1895,8 @@ export default function MeetingPage() {
           <div className="h-5 w-px bg-border hidden md:block" />
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <Clock className="h-4 w-4 text-primary" />
-            <span className="hidden sm:inline">{formatBookingDateDisplay(booking.date, 'short')}</span>
-            <span>{booking.time}</span>
+            <span className="hidden sm:inline">{booking.date ? formatBookingDateDisplay(booking.date, 'short') : 'Schedule Pending'}</span>
+            <span>{booking.time || 'TBD'}</span>
             <span className="text-xs">({booking.session_duration || 60} min)</span>
           </div>
           <Badge variant="outline" className={`text-xs ${STATUS_COLORS[status]}`}>
@@ -2615,10 +2641,10 @@ export default function MeetingPage() {
               <div className="flex items-center justify-center gap-4 text-sm text-muted-foreground flex-wrap">
                 <span className="flex items-center gap-1.5">
                   <Clock className="h-4 w-4 text-primary" />
-                  {formatBookingDateDisplay(booking.date, 'long')}
+                  {booking.date ? formatBookingDateDisplay(booking.date, 'long') : 'Schedule Pending'}
                 </span>
                 <span>·</span>
-                <span>{booking.time}</span>
+                <span>{booking.time || 'TBD'}</span>
                 <span>·</span>
                 <span className="font-medium text-primary">{booking.session_duration || 60} minutes</span>
               </div>
@@ -2688,29 +2714,35 @@ export default function MeetingPage() {
                         ? (isAdmitted ? "Host has admitted you! Click 'Join Meeting' to enter." : "Your consultant is ready. Click 'Join Meeting' to connect.")
                         : "The client is waiting in the room. Click 'Admit Client' to start the live consultation."}
                     </p>
-                    <div className="pt-1.5 flex gap-2">
-                      {userRole === 'consultant' ? (
-                        <Button
-                          size="sm"
-                          onClick={handleAdmitAndJoin}
-                          disabled={callStarted}
-                          className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs py-2 shadow"
-                        >
-                          <Video className="w-3.5 h-3.5 mr-1.5" />
-                          Admit Client & Start Call
-                        </Button>
-                      ) : (
-                        <Button
-                          size="sm"
-                          onClick={() => startCall()}
-                          disabled={callStarted}
-                          className="w-full bg-primary hover:bg-primary/90 text-primary-foreground font-semibold text-xs py-2 shadow"
-                        >
-                          <Video className="w-3.5 h-3.5 mr-1.5" />
-                          Join Meeting Room
-                        </Button>
-                      )}
-                    </div>
+                    {(canJoin || isRejoinSession || status === 'live' || status === 'rejoin_eligible') ? (
+                      <div className="pt-1.5 flex gap-2">
+                        {userRole === 'consultant' ? (
+                          <Button
+                            size="sm"
+                            onClick={handleAdmitAndJoin}
+                            disabled={callStarted}
+                            className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs py-2 shadow"
+                          >
+                            <Video className="w-3.5 h-3.5 mr-1.5" />
+                            Admit Client & Start Call
+                          </Button>
+                        ) : (
+                          <Button
+                            size="sm"
+                            onClick={() => startCall()}
+                            disabled={callStarted}
+                            className="w-full bg-primary hover:bg-primary/90 text-primary-foreground font-semibold text-xs py-2 shadow"
+                          >
+                            <Video className="w-3.5 h-3.5 mr-1.5" />
+                            Join Meeting Room
+                          </Button>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-amber-400 pt-1">
+                        Waiting room active — meeting room opens 5 minutes before scheduled start.
+                      </p>
+                    )}
                   </motion.div>
                 )}
 
@@ -2745,40 +2777,16 @@ export default function MeetingPage() {
                   <AlertCircle className="h-4 w-4" />
                   <p className="text-sm font-medium">Your meeting hasn't started yet</p>
                 </div>
-                <Countdown
-                  targetDate={booking.date}
-                  targetTime={booking.time}
-                  onTargetReached={loadMeetingAccess}
-                />
-                <p className="text-xs text-muted-foreground">
-                  You can join 5 minutes before the scheduled time
-                </p>
-                {userRole === 'consultant' && (
-                  <div className="pt-2">
-                    <Button
-                      size="lg"
-                      className="w-full bg-emerald-600 hover:bg-emerald-500 text-white gap-2 text-base py-6 font-semibold glow-gold shadow-lg"
-                      onClick={handleAdmitAndJoin}
-                      disabled={callStarted}
-                    >
-                      <Video className="h-5 w-5" />
-                      {callStarted ? "Connecting..." : (waitingRoomParticipants.length > 0 ? "Admit Client & Start Meeting" : "Start Meeting as Host")}
-                    </Button>
-                  </div>
+                {booking.date && booking.time && (
+                  <Countdown
+                    targetDate={booking.date}
+                    targetTime={booking.time}
+                    onTargetReached={loadMeetingAccess}
+                  />
                 )}
-                {userRole === 'client' && (waitingRoomParticipants.length > 0 || isAdmitted) && (
-                  <div className="pt-2">
-                    <Button
-                      size="lg"
-                      className="w-full glow-gold gap-2 text-base py-6 font-semibold"
-                      onClick={() => startCall()}
-                      disabled={callStarted}
-                    >
-                      <Video className="h-5 w-5" />
-                      {callStarted ? "Connecting..." : "Join Consultation"}
-                    </Button>
-                  </div>
-                )}
+                <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 px-4 py-3 text-xs text-muted-foreground">
+                  Meeting room access is locked until 5 minutes before the scheduled start time for both client and consultant.
+                </div>
               </motion.div>
             )}
 

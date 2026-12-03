@@ -45,6 +45,7 @@ export interface EmailBookingData {
   bookingId: string;
   userName: string;
   userEmail: string;
+  clientPhone?: string | null;
   consultantName: string;
   consultantEmail?: string | null;
   date: string;
@@ -54,6 +55,9 @@ export interface EmailBookingData {
   meetingRoomId?: string;
   price?: number;
   message?: string | null;
+  isReschedule?: boolean;
+  previousDate?: string | null;
+  previousTime?: string | null;
 }
 
 export interface EmailApplicationApprovedData {
@@ -78,8 +82,8 @@ export interface EmailBookingRejectedData {
   userName: string;
   userEmail: string;
   consultantName: string;
-  date: string;
-  time: string;
+  date?: string | null;
+  time?: string | null;
   reason?: string | null;
   supportUrl?: string;
 }
@@ -243,9 +247,26 @@ export interface EmailPasswordResetData {
 
 // ── UTILITIES ──
 
-export function formatSessionDate(dateStr: string): string {
+export function formatSessionDate(dateStr?: string | null): string {
+  if (!dateStr || typeof dateStr !== 'string' || !dateStr.trim()) {
+    return 'Not scheduled yet';
+  }
   try {
-    const d = new Date(dateStr);
+    const clean = dateStr.trim();
+    const ymdMatch = clean.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (ymdMatch) {
+      const d = new Date(Date.UTC(Number(ymdMatch[1]), Number(ymdMatch[2]) - 1, Number(ymdMatch[3]), 12, 0, 0));
+      if (!isNaN(d.getTime())) {
+        return d.toLocaleDateString('en-US', {
+          weekday: 'long',
+          year: 'numeric',
+          month: 'long',
+          day: 'numeric',
+          timeZone: 'UTC',
+        });
+      }
+    }
+    const d = new Date(clean);
     if (isNaN(d.getTime())) return dateStr;
     return d.toLocaleDateString('en-US', {
       weekday: 'long',
@@ -254,7 +275,7 @@ export function formatSessionDate(dateStr: string): string {
       day: 'numeric',
     });
   } catch {
-    return dateStr;
+    return dateStr || 'Not scheduled yet';
   }
 }
 
@@ -534,8 +555,10 @@ export function generateUserEmailHTML(data: EmailBookingData): string {
   const roomName = data.meetingRoomId || `foundarly-${data.bookingId}`;
 
   const header = renderHeader({
-    title: 'Booking Confirmation',
-    subtitle: 'Your 1-on-1 consultation session is scheduled & confirmed',
+    title: data.isReschedule ? 'Consultation Schedule Updated' : 'Booking Confirmation',
+    subtitle: data.isReschedule
+      ? 'Your 1-on-1 consultation date & time have been updated'
+      : 'Your 1-on-1 consultation session is scheduled & confirmed',
     theme: 'gold',
   });
 
@@ -544,8 +567,15 @@ export function generateUserEmailHTML(data: EmailBookingData): string {
       Hi <strong>${escapeHTML(data.userName)}</strong>,
     </p>
     <p style="margin: 0 0 24px; font-size: 15px; line-height: 1.6; color: #334155;">
-      Your 1-on-1 consultation session with <strong>${escapeHTML(data.consultantName)}</strong> is confirmed. Below are your meeting credentials and appointment details:
+      ${data.isReschedule
+        ? `Your 1-on-1 consultation session with <strong>${escapeHTML(data.consultantName)}</strong> has been rescheduled. Please note your updated meeting schedule below:`
+        : `Your 1-on-1 consultation session with <strong>${escapeHTML(data.consultantName)}</strong> is confirmed. Below are your meeting credentials and appointment details:`}
     </p>
+
+    ${data.isReschedule && data.previousDate && data.previousTime ? `
+    <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 16px; margin: 0 0 18px; font-size: 13px; color: #64748b;">
+      <strong>Previous Schedule:</strong> ${escapeHTML(formatSessionDate(data.previousDate))} at ${escapeHTML(data.previousTime)}
+    </div>` : ''}
 
     <!-- Session Details Card -->
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #fefce8; border-radius: 10px; border: 1px solid #fde68a; margin: 20px 0;">
@@ -562,7 +592,7 @@ export function generateUserEmailHTML(data: EmailBookingData): string {
             </tr>
             <tr>
               <td style="color: #64748b; padding: 7px 0;">Time:</td>
-              <td style="color: #0f172a; font-weight: 600; text-align: right; padding: 7px 0;">${escapeHTML(timing)}</td>
+              <td style="color: #0f172a; font-weight: 600; text-align: right; padding: 7px 0;">${escapeHTML(timing)} (IST)</td>
             </tr>
             <tr>
               <td style="color: #64748b; padding: 7px 0;">Duration:</td>
@@ -590,7 +620,7 @@ export function generateUserEmailHTML(data: EmailBookingData): string {
     ${renderCtaButton(data.meetingLink, 'Join Video Meeting Room', 'gold')}
 
     <p style="margin: 0 0 16px; color: #64748b; font-size: 13px; text-align: center;">
-      Please join 5 minutes before your scheduled start time. Both participants will enter the same secure meeting room.
+      Your meeting room unlocks 5 minutes before your confirmed start time. Sign in with your booked email to enter the shared meeting room.
     </p>
 
     ${renderDirectLinkBox(data.meetingLink, 'Direct Link to Join:')}
@@ -604,11 +634,16 @@ export function generateUserEmailHTML(data: EmailBookingData): string {
     </div>
 
     <p style="margin: 24px 0 0; color: #64748b; font-size: 14px; line-height: 1.5;">
-      Need to reschedule or view your appointments? You can manage your bookings anytime on your <a href="${dashboardLink}" style="color: #d97706; text-decoration: underline; font-weight: 600;">Foundarly Dashboard</a>.
+      Need to view your scheduled consultation? You can manage your bookings anytime on your <a href="${dashboardLink}" style="color: #d97706; text-decoration: underline; font-weight: 600;">Foundarly Dashboard</a>.
     </p>
   `;
 
-  return wrapEmailDocument('Booking Confirmation', header, content, renderFooter({ recipientEmail: data.userEmail }));
+  return wrapEmailDocument(
+    data.isReschedule ? 'Consultation Schedule Updated' : 'Booking Confirmation',
+    header,
+    content,
+    renderFooter({ recipientEmail: data.userEmail })
+  );
 }
 
 export function generateUserEmailText(data: EmailBookingData): string {
@@ -617,23 +652,25 @@ export function generateUserEmailText(data: EmailBookingData): string {
   const siteUrl = resolveSiteUrl(data.meetingLink);
   const dashboardLink = `${siteUrl}/my-bookings`;
 
-  return `Booking Confirmation – Your Foundarly Consultation Is Scheduled
+  return `${data.isReschedule ? 'Consultation Schedule Updated' : 'Booking Confirmation'} – Your Foundarly Consultation Is Scheduled
 
 Hi ${data.userName},
 
-Your 1-on-1 consultation session with ${data.consultantName} is confirmed.
+${data.isReschedule
+  ? `Your 1-on-1 consultation session with ${data.consultantName} has been updated to the confirmed schedule below.`
+  : `Your 1-on-1 consultation session with ${data.consultantName} is confirmed.`}
 
 SESSION DETAILS:
 - Consultant: ${data.consultantName}
 - Date: ${formattedDate}
-- Time: ${timing}
+- Time: ${timing} (IST)
 - Duration: ${data.duration} Minutes
 - Room ID: ${data.meetingRoomId || `foundarly-${data.bookingId}`}
 - Booking ID: ${data.bookingId}
 ${data.price !== undefined ? `- Session Fee: ₹${data.price}\n` : ''}
 JOIN VIDEO MEETING ROOM:
 ${data.meetingLink}
-(Please join 5 minutes before your scheduled start time)
+(Your room opens 5 minutes before the confirmed start time. Please sign in with this email address.)
 
 7-DAY FOLLOW-UP GUARANTEE:
 You can rejoin this exact meeting room for up to 7 days after the session completes for follow-up clarifications.
@@ -658,8 +695,10 @@ export function generateConsultantEmailHTML(data: EmailBookingData): string {
   const roomName = data.meetingRoomId || `foundarly-${data.bookingId}`;
 
   const header = renderHeader({
-    title: 'New Consultation Booked',
-    subtitle: 'A client has scheduled a 1-on-1 consultation session with you',
+    title: data.isReschedule ? 'Consultation Rescheduled' : 'New Consultation Booked',
+    subtitle: data.isReschedule
+      ? 'Updated meeting date & time confirmed for your 1-on-1 session'
+      : 'Your 1-on-1 consultation date & time have been finalized',
     theme: 'navy',
   });
 
@@ -668,8 +707,15 @@ export function generateConsultantEmailHTML(data: EmailBookingData): string {
       Hi <strong>${escapeHTML(data.consultantName)}</strong>,
     </p>
     <p style="margin: 0 0 24px; font-size: 15px; line-height: 1.6; color: #334155;">
-      You have a new consultation session scheduled with <strong>${escapeHTML(data.userName)}</strong> on Foundarly.
+      ${data.isReschedule
+        ? `Your scheduled consultation session with <strong>${escapeHTML(data.userName)}</strong> on Foundarly has been updated. Please review the confirmed new date and time below.`
+        : `You have a confirmed consultation session scheduled with <strong>${escapeHTML(data.userName)}</strong> on Foundarly.`}
     </p>
+
+    ${data.isReschedule && data.previousDate && data.previousTime ? `
+    <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 16px; margin: 0 0 18px; font-size: 13px; color: #64748b;">
+      <strong>Previous Schedule:</strong> ${escapeHTML(formatSessionDate(data.previousDate))} at ${escapeHTML(data.previousTime)}
+    </div>` : ''}
 
     <!-- Details Card -->
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #fefce8; border-radius: 10px; border: 1px solid #fde68a; margin: 20px 0;">
@@ -684,13 +730,18 @@ export function generateConsultantEmailHTML(data: EmailBookingData): string {
               <td style="color: #64748b; padding: 7px 0;">Client Email:</td>
               <td style="color: #0f172a; font-weight: 600; text-align: right; padding: 7px 0;">${escapeHTML(data.userEmail)}</td>
             </tr>
+            ${data.clientPhone ? `
+            <tr>
+              <td style="color: #64748b; padding: 7px 0;">Client Phone:</td>
+              <td style="color: #0f172a; font-weight: 600; text-align: right; padding: 7px 0;">${escapeHTML(data.clientPhone)}</td>
+            </tr>` : ''}
             <tr>
               <td style="color: #64748b; padding: 7px 0;">Date:</td>
               <td style="color: #0f172a; font-weight: 600; text-align: right; padding: 7px 0;">${escapeHTML(formattedDate)}</td>
             </tr>
             <tr>
               <td style="color: #64748b; padding: 7px 0;">Time:</td>
-              <td style="color: #0f172a; font-weight: 600; text-align: right; padding: 7px 0;">${escapeHTML(timing)}</td>
+              <td style="color: #0f172a; font-weight: 600; text-align: right; padding: 7px 0;">${escapeHTML(timing)} (IST)</td>
             </tr>
             <tr>
               <td style="color: #64748b; padding: 7px 0;">Duration:</td>
@@ -717,6 +768,10 @@ export function generateConsultantEmailHTML(data: EmailBookingData): string {
     <!-- CTA Button -->
     ${renderCtaButton(data.meetingLink, 'Open Video Meeting Room', 'gold')}
 
+    <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 16px; margin: 16px 0; font-size: 13px; color: #334155; line-height: 1.5;">
+      <strong>How to Join:</strong> Sign in with your consultant Foundarly account and open the meeting link above up to <strong>5 minutes before the scheduled start time</strong>. You and the client will enter the exact same consultation room.
+    </div>
+
     ${renderDirectLinkBox(data.meetingLink, 'Direct Link to Join Room:')}
 
     <p style="margin: 20px 0 0; color: #64748b; font-size: 14px; line-height: 1.5; text-align: center;">
@@ -724,7 +779,12 @@ export function generateConsultantEmailHTML(data: EmailBookingData): string {
     </p>
   `;
 
-  return wrapEmailDocument('New Booking Scheduled', header, content, renderFooter({ recipientEmail: data.consultantEmail || undefined }));
+  return wrapEmailDocument(
+    data.isReschedule ? 'Consultation Schedule Updated' : 'New Booking Scheduled',
+    header,
+    content,
+    renderFooter({ recipientEmail: data.consultantEmail || undefined })
+  );
 }
 
 export function generateConsultantEmailText(data: EmailBookingData): string {
@@ -732,21 +792,24 @@ export function generateConsultantEmailText(data: EmailBookingData): string {
   const timing = data.time && data.time !== 'Flexible' ? data.time : 'Flexible Time';
   const siteUrl = resolveSiteUrl(data.meetingLink);
 
-  return `New Consultation Booking – Foundarly
+  return `${data.isReschedule ? 'Consultation Schedule Updated – Foundarly' : 'New Consultation Booking – Foundarly'}
 
 Hi ${data.consultantName},
 
-You have a new consultation session scheduled with ${data.userName}.
+${data.isReschedule
+  ? `Your consultation session with ${data.userName} has been updated to the confirmed schedule below.`
+  : `You have a new consultation session scheduled with ${data.userName}.`}
 
 SESSION DETAILS:
-- Client: ${data.userName} (${data.userEmail})
+- Client: ${data.userName} (${data.userEmail})${data.clientPhone ? `\n- Client Phone: ${data.clientPhone}` : ''}
 - Date: ${formattedDate}
-- Time: ${timing}
+- Time: ${timing} (IST)
 - Duration: ${data.duration} Minutes
 - Room ID: ${data.meetingRoomId || `foundarly-${data.bookingId}`}
 - Booking ID: ${data.bookingId}
-${data.message ? `- Topic / Notes: ${data.message}\n` : ''}
-OPEN VIDEO MEETING ROOM:
+${data.isReschedule && data.previousDate && data.previousTime ? `- Previous Schedule: ${formatSessionDate(data.previousDate)} at ${data.previousTime}\n` : ''}${data.message ? `- Topic / Notes: ${data.message}\n` : ''}
+HOW TO JOIN:
+Sign in with your consultant account and open the meeting room up to 5 minutes before the scheduled start time:
 ${data.meetingLink}
 
 Consultant Dashboard: ${siteUrl}/consultant/dashboard
@@ -1066,7 +1129,8 @@ Foundarly Consultation Platform`;
 }
 
 export function generateBookingRejectedEmailHTML(data: EmailBookingRejectedData): string {
-  const formattedDate = formatSessionDate(data.date);
+  const formattedDate = data.date ? formatSessionDate(data.date) : 'Not scheduled yet';
+  const formattedTime = data.time || 'Not scheduled yet';
   const siteUrl = data.supportUrl || FOUNDARLY_BRAND.domain;
 
   const header = renderHeader({
@@ -1095,7 +1159,7 @@ export function generateBookingRejectedEmailHTML(data: EmailBookingRejectedData)
       </tr>
       <tr>
         <td style="padding: 6px 0; font-size: 13px; color: #64748b;">Scheduled Time:</td>
-        <td style="padding: 6px 0; font-size: 13px; font-weight: 600; color: #0f172a;">${escapeHTML(data.time)}</td>
+        <td style="padding: 6px 0; font-size: 13px; font-weight: 600; color: #0f172a;">${escapeHTML(formattedTime)}</td>
       </tr>
     </table>
 
@@ -1121,6 +1185,8 @@ export function generateBookingRejectedEmailHTML(data: EmailBookingRejectedData)
 }
 
 export function generateBookingRejectedEmailText(data: EmailBookingRejectedData): string {
+  const formattedDate = data.date ? formatSessionDate(data.date) : 'Not scheduled yet';
+  const formattedTime = data.time || 'Not scheduled yet';
   return `Consultation Booking Update - Foundarly
 
 Dear ${data.userName},
@@ -1128,8 +1194,8 @@ Dear ${data.userName},
 We are writing to notify you that your consultation booking with ${data.consultantName} could not be confirmed and has been cancelled.
 
 Booking ID: ${data.bookingId}
-Date: ${formatSessionDate(data.date)}
-Time: ${data.time}
+Date: ${formattedDate}
+Time: ${formattedTime}
 
 ${data.reason ? `Reason: ${data.reason}\n\n` : ''}If you made a payment or need to reschedule, please contact us.
 

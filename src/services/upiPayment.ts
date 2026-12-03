@@ -12,9 +12,9 @@ export interface UPIPaymentData {
   payment_method?: string;
   consultant_id: string;
   session_duration: number;
-  booking_date: string;
-  booking_time: string;
-  booking_message?: string;
+  booking_date?: string | null;
+  booking_time?: string | null;
+  booking_message?: string | null;
 }
 
 export interface UPIPayment {
@@ -29,8 +29,8 @@ export interface UPIPayment {
   payment_method: string;
   consultant_id: string;
   session_duration: number;
-  booking_date: string;
-  booking_time: string;
+  booking_date: string | null;
+  booking_time: string | null;
   booking_message: string | null;
   status: 'pending' | 'verified' | 'rejected';
   admin_notes: string | null;
@@ -77,8 +77,8 @@ export const upiPaymentService = {
       payment_method: data.payment_method || 'UPI',
       consultant_id: data.consultant_id,
       session_duration: data.session_duration,
-      booking_date: data.booking_date,
-      booking_time: data.booking_time,
+      booking_date: data.booking_date && data.booking_date.trim() ? data.booking_date.trim() : null,
+      booking_time: data.booking_time && data.booking_time.trim() ? data.booking_time.trim() : null,
       booking_message: data.booking_message ? sanitizeString(data.booking_message) : null,
       status: 'pending',
       created_at: new Date().toISOString(),

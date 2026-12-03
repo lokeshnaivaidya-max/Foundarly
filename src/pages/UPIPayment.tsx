@@ -204,12 +204,12 @@ export default function UPIPaymentPage() {
         payment_method: paymentMethod === 'upi' ? 'UPI' : 'Bank Transfer',
         consultant_id: booking.consultant_id,
         session_duration: booking.session_duration,
-        booking_date: booking.date,
-        booking_time: booking.time,
+        booking_date: booking.date || null,
+        booking_time: booking.time || null,
         booking_message: formData.message || null,
       });
 
-      // Update booking status to pending verification
+      // Keep booking in pending admin approval while payment is reviewed
       await bookingsService.update(booking.id, {
         payment_status: 'pending',
         status: 'pending',
@@ -246,7 +246,7 @@ export default function UPIPaymentPage() {
               Payment <span className="text-gradient-gold">Confirmation</span>
             </h1>
             <p className="text-xs sm:text-sm text-muted-foreground">
-              Review your transaction status, live admin verification, and confirmed booking access.
+              Review your transaction status, admin approval progress, and schedule coordination updates.
             </p>
           </div>
 
@@ -261,14 +261,18 @@ export default function UPIPaymentPage() {
             consultantName={consultant?.name || "Expert Consultant"}
             consultantTitle={consultant?.title}
             sessionDuration={booking.session_duration || 60}
-            bookingDate={booking.date || "Scheduled Date"}
-            bookingTime={booking.time && booking.time !== "Flexible" ? `${booking.time} IST` : "Scheduled Slot"}
+            bookingDate={booking.date || "To be finalized after approval"}
+            bookingTime={booking.time && booking.time !== "Flexible" ? `${booking.time} IST` : "Admin will coordinate & call you"}
             meetingRoomId={booking.meeting_room_id}
             initialStatus={paymentRecord?.status || "pending"}
             initialAdminNotes={paymentRecord?.admin_notes}
             onStatusChanged={(newStatus) => {
               if (newStatus === "verified") {
-                setBooking((prev: any) => ({ ...prev, status: "confirmed", payment_status: "paid" }));
+                setBooking((prev: any) => ({
+                  ...prev,
+                  status: prev?.date && prev?.time ? prev.status : "approved_awaiting_schedule",
+                  payment_status: "paid",
+                }));
               }
             }}
           />
@@ -450,13 +454,13 @@ export default function UPIPaymentPage() {
                     <span className="font-medium">{booking.session_duration} minutes</span>
                   </div>
                   <div className="flex items-center justify-between text-sm">
-                    <span className="text-muted-foreground">Scheduled Date</span>
-                    <span className="font-medium">{booking.date}</span>
+                    <span className="text-muted-foreground">Schedule Date</span>
+                    <span className="font-medium">{booking.date || "To be finalized after approval"}</span>
                   </div>
                   <div className="flex items-center justify-between text-sm">
-                    <span className="text-muted-foreground">Scheduled Time</span>
+                    <span className="text-muted-foreground">Schedule Time</span>
                     <span className="font-medium text-primary font-semibold">
-                      {booking.time && booking.time !== 'Flexible' ? `${booking.time} IST` : 'Pending / Flexible'}
+                      {booking.time && booking.time !== 'Flexible' ? `${booking.time} IST` : 'Coordinated after approval'}
                     </span>
                   </div>
                 </div>
@@ -466,10 +470,10 @@ export default function UPIPaymentPage() {
                   <AlertCircle className="h-5 w-5 text-amber-500 flex-shrink-0 mt-0.5" />
                   <div>
                     <p className="text-sm font-medium text-amber-600 dark:text-amber-400 mb-1">
-                      Important Note
+                      What Happens Next
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      Your booking will be confirmed after manual payment verification by admin. This usually takes 2-24 hours.
+                      After admin verifies your payment and approves the booking, our team checks consultant availability and calls you personally to finalize your meeting date and time.
                     </p>
                   </div>
                 </div>
@@ -592,7 +596,7 @@ export default function UPIPaymentPage() {
                   {/* Support */}
                   <div className="text-center pt-4">
                     <p className="text-sm text-muted-foreground">
-                      Your payment is being verified. You'll receive confirmation within 24 hours.
+                      Admin will review your payment and coordinate with your consultant to call and confirm your session time.
                     </p>
                   </div>
                 </form>

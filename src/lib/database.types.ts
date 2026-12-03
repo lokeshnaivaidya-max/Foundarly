@@ -196,15 +196,26 @@ export interface Database {
           consultant_id: string
           name: string
           email: string
-          date: string
-          time: string
+          date: string | null
+          time: string | null
           message: string | null
-          status: 'pending' | 'confirmed' | 'completed' | 'cancelled' | 'rejected' | 'missed'
+          status: 'pending' | 'pending_approval' | 'approved_awaiting_schedule' | 'scheduled' | 'confirmed' | 'completed' | 'cancelled' | 'rejected' | 'missed'
           payment_status: 'pending' | 'paid' | 'refunded' | 'rejected' | 'failed'
           session_duration: number | null
           session_price: number | null
           meeting_room_id: string | null
+          approved_at?: string | null
+          approved_by?: string | null
+          scheduled_at?: string | null
+          scheduled_by?: string | null
+          schedule_version?: number | null
+          consultant_notified_at?: string | null
+          consultant_notified_version?: number | null
+          client_notified_at?: string | null
+          admin_schedule_notes?: string | null
+          rejection_reason?: string | null
           created_at: string
+          updated_at?: string
         }
         Insert: {
           id?: string
@@ -212,15 +223,26 @@ export interface Database {
           consultant_id: string
           name: string
           email: string
-          date: string
-          time: string
+          date?: string | null
+          time?: string | null
           message?: string | null
-          status?: 'pending' | 'confirmed' | 'completed' | 'cancelled' | 'rejected' | 'missed'
+          status?: 'pending' | 'pending_approval' | 'approved_awaiting_schedule' | 'scheduled' | 'confirmed' | 'completed' | 'cancelled' | 'rejected' | 'missed'
           payment_status?: 'pending' | 'paid' | 'refunded' | 'rejected' | 'failed'
           session_duration?: number | null
           session_price?: number | null
           meeting_room_id?: string | null
+          approved_at?: string | null
+          approved_by?: string | null
+          scheduled_at?: string | null
+          scheduled_by?: string | null
+          schedule_version?: number | null
+          consultant_notified_at?: string | null
+          consultant_notified_version?: number | null
+          client_notified_at?: string | null
+          admin_schedule_notes?: string | null
+          rejection_reason?: string | null
           created_at?: string
+          updated_at?: string
         }
         Update: {
           id?: string
@@ -228,15 +250,26 @@ export interface Database {
           consultant_id?: string
           name?: string
           email?: string
-          date?: string
-          time?: string
+          date?: string | null
+          time?: string | null
           message?: string | null
-          status?: 'pending' | 'confirmed' | 'completed' | 'cancelled' | 'rejected' | 'missed'
+          status?: 'pending' | 'pending_approval' | 'approved_awaiting_schedule' | 'scheduled' | 'confirmed' | 'completed' | 'cancelled' | 'rejected' | 'missed'
           payment_status?: 'pending' | 'paid' | 'refunded' | 'rejected' | 'failed'
           session_duration?: number | null
           session_price?: number | null
           meeting_room_id?: string | null
+          approved_at?: string | null
+          approved_by?: string | null
+          scheduled_at?: string | null
+          scheduled_by?: string | null
+          schedule_version?: number | null
+          consultant_notified_at?: string | null
+          consultant_notified_version?: number | null
+          client_notified_at?: string | null
+          admin_schedule_notes?: string | null
+          rejection_reason?: string | null
           created_at?: string
+          updated_at?: string
         }
         Relationships: []
       }

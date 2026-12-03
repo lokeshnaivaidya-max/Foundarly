@@ -118,7 +118,7 @@ export default function UPIVerificationPage() {
     if (!selectedPayment || !user) return;
 
     setVerifying(true);
-    const toastId = toast.loading("Verifying payment and confirming consultation...");
+    const toastId = toast.loading("Verifying payment and approving booking...");
     try {
       await upiPaymentService.verifyPayment(
         selectedPayment.id,
@@ -126,23 +126,20 @@ export default function UPIVerificationPage() {
         adminNotes
       );
 
-      // If linked to a booking, ensure booking is marked confirmed and send confirmation email
+      // If linked to a booking, approve it into Approved – Awaiting Schedule (do NOT unlock meeting room or send schedule email yet)
       if (selectedPayment.booking_id) {
         try {
-          const meetingRoomId = `foundarly-${selectedPayment.booking_id}`;
-          await bookingsService.update(selectedPayment.booking_id, {
-            status: "confirmed",
-            payment_status: "paid",
-            meeting_room_id: meetingRoomId,
-          });
-          const emailRes = await emailService.sendBookingConfirmation(selectedPayment.booking_id);
-          if (emailRes.success) {
-            toast.success("Payment verified! Meeting room active and confirmation emails sent.", { id: toastId });
+          const approveRes = await bookingsService.approveBooking(
+            selectedPayment.booking_id,
+            adminNotes.trim() || undefined
+          );
+          if (approveRes.success) {
+            toast.success("Payment verified! Booking is now Approved – Awaiting Schedule.", { id: toastId });
           } else {
-            toast.success("Payment verified and booking confirmed in database.", { id: toastId });
+            toast.success("Payment verified!", { id: toastId });
           }
         } catch (bookingErr) {
-          console.warn("[UPIVerification] Booking sync notice:", bookingErr);
+          console.warn("[UPIVerification] Booking approval notice:", bookingErr);
           toast.success("Payment verified successfully!", { id: toastId });
         }
       } else {
@@ -176,13 +173,10 @@ export default function UPIVerificationPage() {
         adminNotes
       );
 
-      // If linked to a booking, mark booking payment as rejected and send notification
+      // If linked to a booking, mark booking as rejected and send rejection notification
       if (selectedPayment.booking_id) {
         try {
-          await bookingsService.update(selectedPayment.booking_id, {
-            payment_status: "rejected",
-            rejection_reason: adminNotes.trim(),
-          });
+          await bookingsService.rejectBooking(selectedPayment.booking_id, adminNotes.trim());
           await emailService.sendBookingRejection(selectedPayment.booking_id, adminNotes.trim());
         } catch (bErr) {
           console.warn("[UPIVerification] Booking rejection update notice:", bErr);
@@ -520,11 +514,11 @@ export default function UPIVerificationPage() {
                   </div>
                   <div>
                     <p className="text-muted-foreground">Booking Date</p>
-                    <p className="font-medium">{selectedPayment.booking_date}</p>
+                    <p className="font-medium">{selectedPayment.booking_date || "To be scheduled"}</p>
                   </div>
                   <div>
                     <p className="text-muted-foreground">Booking Time</p>
-                    <p className="font-medium">{selectedPayment.booking_time}</p>
+                    <p className="font-medium">{selectedPayment.booking_time || "Awaiting admin coordination"}</p>
                   </div>
                 </div>
                 {selectedPayment.booking_message && (

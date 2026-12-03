@@ -29,6 +29,11 @@ import {
   getMeetingActionLabel,
   FollowUpRequest,
 } from "@/utils/meetingRejoin";
+import {
+  getBookingStatusLabel,
+  getCanonicalBookingStatus,
+  hasConfirmedSchedule,
+} from "@/utils/bookingLifecycle";
 import { followUpService } from "@/services/followUpService";
 import ConsultantAvailabilityEditor from "@/components/consultant/ConsultantAvailabilityEditor";
 
@@ -513,8 +518,8 @@ export default function ConsultantDashboard() {
     );
   }
 
-  const upcomingBookings = bookings.filter(b => b.status === "confirmed");
-  const completedBookings = bookings.filter(b => b.status === "completed");
+  const upcomingBookings = bookings.filter(b => getCanonicalBookingStatus(b) === "meeting_scheduled");
+  const completedBookings = bookings.filter(b => getCanonicalBookingStatus(b) === "completed");
 
   return (
     <div className="min-h-screen bg-background">
@@ -788,19 +793,24 @@ export default function ConsultantDashboard() {
               </Card>
             ) : (
               <div className="space-y-4">
-                {bookings.map((booking) => (
+                {bookings.map((booking) => {
+                  const canonical = getCanonicalBookingStatus(booking);
+                  const statusLabel = getBookingStatusLabel(booking);
+                  const hasSchedule = hasConfirmedSchedule(booking);
+
+                  return (
                   <Card key={booking.id} className="p-6">
                     <div className="flex items-start justify-between gap-4">
                       <div className="flex-1">
                         <div className="flex items-center gap-3 mb-3">
                           <Badge variant={
-                            booking.status === "completed" ? "default" :
-                            booking.status === "confirmed" ? "outline" :
+                            canonical === "completed" ? "default" :
+                            canonical === "meeting_scheduled" ? "outline" :
                             "secondary"
                           }>
-                            {booking.status}
+                            {statusLabel}
                           </Badge>
-                          {booking.reschedule_status !== "none" && (
+                          {booking.reschedule_status && booking.reschedule_status !== "none" && (
                             <Badge variant="outline" className="text-yellow-500 border-yellow-500">
                               <RefreshCw className="h-3 w-3 mr-1" />
                               Reschedule {booking.reschedule_status}
@@ -812,13 +822,23 @@ export default function ConsultantDashboard() {
                         <div className="grid grid-cols-2 gap-2 text-sm text-muted-foreground">
                           <div className="flex items-center gap-2">
                             <Calendar className="h-4 w-4" />
-                            {new Date(booking.date).toLocaleDateString()}
+                            {hasSchedule && booking.date
+                              ? new Date(booking.date).toLocaleDateString()
+                              : "Awaiting Schedule"}
                           </div>
                           <div className="flex items-center gap-2">
                             <Clock className="h-4 w-4" />
-                            {booking.time} ({booking.session_duration} min)
+                            {hasSchedule && booking.time
+                              ? `${booking.time} IST (${booking.session_duration} min)`
+                              : `TBD (${booking.session_duration || 60} min)`}
                           </div>
                         </div>
+
+                        {canonical === "approved_awaiting_schedule" && (
+                          <p className="mt-2.5 text-xs text-blue-500">
+                            Admin is coordinating availability and will finalize the confirmed meeting date &amp; time.
+                          </p>
+                        )}
 
                         {booking.reschedule_reason && (
                           <div className="mt-3 p-3 bg-yellow-500/10 border border-yellow-500/20 rounded-lg">
@@ -832,7 +852,9 @@ export default function ConsultantDashboard() {
                       <div className="flex flex-col gap-2">
                         {(() => {
                           const effectiveRoomId = booking.meeting_room_id || (booking.id ? (booking.id.startsWith('foundarly-') ? booking.id : `foundarly-${booking.id}`) : '');
-                          if (!effectiveRoomId) return null;
+                          if (!effectiveRoomId || !hasSchedule || (canonical !== "meeting_scheduled" && canonical !== "completed")) {
+                            return null;
+                          }
 
                           const eligibility = calculateRejoinEligibility(booking, new Date());
                           const hasJoined = hasParticipantJoinedLocal(
@@ -879,7 +901,7 @@ export default function ConsultantDashboard() {
                             );
                           }
 
-                          if (booking.status === "confirmed") {
+                          if (eligibility.sessionStatus === "live") {
                             return (
                               <>
                                 <Button
@@ -903,6 +925,29 @@ export default function ConsultantDashboard() {
                                   )}
                                   Copy Link
                                 </Button>
+                              </>
+                            );
+                          }
+
+                          if (canonical === "meeting_scheduled" && eligibility.sessionStatus === "upcoming") {
+                            return (
+                              <>
+                                <Badge variant="outline" className="text-[11px] justify-center py-1 px-2.5 text-amber-500 border-amber-500/30 bg-amber-500/10">
+                                  <Clock className="h-3 w-3 mr-1" /> Opens 5m before start
+                                </Badge>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => copyMeetingLink(effectiveRoomId)}
+                                  className="gap-2 text-xs"
+                                >
+                                  {linkCopied === effectiveRoomId ? (
+                                    <Check className="h-3.5 w-3.5" />
+                                  ) : (
+                                    <Copy className="h-3.5 w-3.5" />
+                                  )}
+                                  Copy Link
+                                </Button>
                                 <Button
                                   size="sm"
                                   variant="outline"
@@ -910,9 +955,9 @@ export default function ConsultantDashboard() {
                                     setSelectedBooking(booking);
                                     setRescheduleDialogOpen(true);
                                   }}
-                                  className="gap-2"
+                                  className="gap-2 text-xs"
                                 >
-                                  <RefreshCw className="h-4 w-4" />
+                                  <RefreshCw className="h-3.5 w-3.5" />
                                   Reschedule
                                 </Button>
                               </>
@@ -933,7 +978,8 @@ export default function ConsultantDashboard() {
                       </div>
                     </div>
                   </Card>
-                ))}
+                  );
+                })}
               </div>
             )}
           </TabsContent>
@@ -1232,7 +1278,7 @@ export default function ConsultantDashboard() {
                     <div>
                       <p className="font-medium">{booking.name}</p>
                       <p className="text-sm text-muted-foreground">
-                        {new Date(booking.date).toLocaleDateString()} at {booking.time}
+                        {booking.date ? `${new Date(booking.date).toLocaleDateString()} at ${booking.time || 'TBD'}` : 'Schedule TBD'}
                       </p>
                     </div>
                     <div className="text-right">

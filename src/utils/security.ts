@@ -27,11 +27,19 @@ export function validateUUID(uuid: string): boolean {
 
 // Validate date (YYYY-MM-DD)
 export function validateDate(date: string): boolean {
+  if (!date || typeof date !== 'string') return false;
   const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
   if (!dateRegex.test(date)) return false;
-  
-  const parsedDate = new Date(date);
-  return parsedDate instanceof Date && !isNaN(parsedDate.getTime());
+
+  const [year, month, day] = date.split('-').map(Number);
+  const parsedDate = new Date(Date.UTC(year, month - 1, day));
+  return (
+    parsedDate instanceof Date &&
+    !isNaN(parsedDate.getTime()) &&
+    parsedDate.getUTCFullYear() === year &&
+    parsedDate.getUTCMonth() === month - 1 &&
+    parsedDate.getUTCDate() === day
+  );
 }
 
 // Validate time (HH:MM or hh:mm AM/PM)
@@ -67,7 +75,17 @@ export function validateSessionDuration(duration: number): boolean {
 
 // Validate booking status
 export function validateBookingStatus(status: string): boolean {
-  const validStatuses = ['pending', 'confirmed', 'completed', 'cancelled', 'rejected', 'missed'];
+  const validStatuses = [
+    'pending',
+    'pending_approval',
+    'approved_awaiting_schedule',
+    'scheduled',
+    'confirmed',
+    'completed',
+    'cancelled',
+    'rejected',
+    'missed',
+  ];
   return validStatuses.includes(status.toLowerCase().trim());
 }
 

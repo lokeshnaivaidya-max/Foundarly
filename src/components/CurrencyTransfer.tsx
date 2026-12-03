@@ -25,6 +25,7 @@ import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
 import { upiPaymentService, UPIPayment } from "@/services/upiPayment";
 import { bookingsService } from "@/services/bookings";
+import { hasConfirmedSchedule } from "@/utils/bookingLifecycle";
 import { useNavigate } from "react-router-dom";
 
 export type TransferStatus = "processing" | "completed" | "failed";
@@ -82,6 +83,9 @@ export default function CurrencyTransfer({
   const [currentPaymentId, setCurrentPaymentId] = useState<string | undefined>(paymentId);
   const [copied, setCopied] = useState(false);
   const [effectiveMeetingRoomId, setEffectiveMeetingRoomId] = useState<string | null>(meetingRoomId || null);
+  const [bookingStatus, setBookingStatus] = useState<string>("pending");
+  const [effectiveDate, setEffectiveDate] = useState<string>(bookingDate);
+  const [effectiveTime, setEffectiveTime] = useState<string>(bookingTime);
 
   // Retry / update transaction ID dialog
   const [retryDialogOpen, setRetryDialogOpen] = useState(false);
@@ -106,9 +110,12 @@ export default function CurrencyTransfer({
           }
         }
 
-        // Also check booking for confirmed meeting room link
+        // Also check booking for current workflow status & confirmed schedule
         const b = await bookingsService.getById(bookingId);
         if (b && isMounted) {
+          setBookingStatus(b.status || "pending");
+          if (b.date) setEffectiveDate(b.date);
+          if (b.time && b.time !== "Flexible") setEffectiveTime(`${b.time} IST`);
           if (b.meeting_room_id) {
             setEffectiveMeetingRoomId(b.meeting_room_id);
           }
@@ -141,7 +148,7 @@ export default function CurrencyTransfer({
             onStatusChanged?.(rec.status);
 
             if (rec.status === "verified") {
-              toast.success("Payment verified! Your booking has been confirmed.");
+              toast.success("Payment verified! Booking approved — admin will coordinate your session schedule.");
             } else if (rec.status === "rejected") {
               toast.error(
                 `Payment verification failed: ${rec.admin_notes || "Please check UTR details and try again."}`
@@ -204,7 +211,13 @@ export default function CurrencyTransfer({
     }
   };
 
-  // Derive KokonutUI steps based on current status
+  const normalizedBookingStatus = (bookingStatus || "").toLowerCase().trim();
+  const isMeetingScheduled =
+    hasConfirmedSchedule({ status: normalizedBookingStatus, date: effectiveDate, time: effectiveTime }) &&
+    (normalizedBookingStatus === "scheduled" ||
+      normalizedBookingStatus === "confirmed" ||
+      normalizedBookingStatus === "completed");
+
   const steps: Step[] = [
     {
       id: "step-1",
@@ -222,34 +235,51 @@ export default function CurrencyTransfer({
     },
     {
       id: "step-3",
-      title: "Admin verification",
+      title: "Admin review & approval",
       description:
         status === "pending"
-          ? "Cross-referencing bank settlement statement"
+          ? "Reviewing booking & bank settlement statement"
           : status === "verified"
-          ? "Approved & verified by Foundarly Admin"
+          ? "Approved by Foundarly Admin"
           : "Verification declined by Admin",
-      timestamp: status === "pending" ? "In progress" : status === "verified" ? "Verified" : "Failed",
+      timestamp: status === "pending" ? "Pending Approval" : status === "verified" ? "Approved" : "Rejected",
       state: status === "pending" ? "active" : status === "verified" ? "completed" : "failed",
     },
     {
       id: "step-4",
-      title: "Booking confirmed & room active",
+      title:
+        status === "verified" && !isMeetingScheduled
+          ? "Approved – Awaiting Schedule"
+          : isMeetingScheduled
+          ? "Meeting Scheduled"
+          : "Schedule coordination",
       description:
-        status === "verified"
-          ? "Calendar slot locked & secure video room ready"
+        status === "verified" && isMeetingScheduled
+          ? `Confirmed for ${effectiveDate} at ${effectiveTime}. Meeting room unlocks 5 min before start.`
+          : status === "verified"
+          ? "Admin will confirm consultant availability and call you to finalize the meeting date & time."
           : status === "rejected"
-          ? "Action required to activate session"
-          : "Awaiting admin confirmation",
-      timestamp: status === "verified" ? "Arrived" : undefined,
-      state: status === "verified" ? "completed" : status === "rejected" ? "failed" : "waiting",
+          ? "Action required to resume booking"
+          : "Occurs after admin approval",
+      timestamp:
+        status === "verified" && isMeetingScheduled
+          ? "Scheduled"
+          : status === "verified"
+          ? "Next Step"
+          : undefined,
+      state:
+        status === "verified" && isMeetingScheduled
+          ? "completed"
+          : status === "verified"
+          ? "active"
+          : status === "rejected"
+          ? "failed"
+          : "waiting",
     },
   ];
 
   const overallState: TransferStatus =
     status === "verified" ? "completed" : status === "rejected" ? "failed" : "processing";
-
-  const roomLink = effectiveMeetingRoomId || `foundarly-${bookingId}`;
 
   return (
     <div className="w-full max-w-xl mx-auto space-y-6">
@@ -285,10 +315,10 @@ export default function CurrencyTransfer({
             />
             <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               {overallState === "completed"
-                ? "Payment Confirmed"
+                ? (isMeetingScheduled ? "Meeting Scheduled" : "Approved – Awaiting Schedule")
                 : overallState === "failed"
                 ? "Verification Failed"
-                : "Admin Verification In Progress"}
+                : "Pending Admin Approval"}
             </span>
           </div>
 
@@ -460,34 +490,50 @@ export default function CurrencyTransfer({
                 exit={{ opacity: 0, y: -10 }}
                 className="space-y-4"
               >
-                <div className="p-4 bg-emerald-500/10 border border-emerald-500/30 rounded-2xl flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-full bg-emerald-500/20 text-emerald-500 flex items-center justify-center shrink-0">
-                    <CheckCircle2 className="h-5 w-5" />
-                  </div>
-                  <div className="text-xs">
-                    <p className="font-bold text-foreground">Booking Confirmed & Ready</p>
-                    <p className="text-muted-foreground">
-                      Session scheduled for {bookingDate} at {bookingTime}. Meeting link is active.
-                    </p>
-                  </div>
-                </div>
+                {isMeetingScheduled ? (
+                  <>
+                    <div className="p-4 bg-emerald-500/10 border border-emerald-500/30 rounded-2xl flex items-center gap-3">
+                      <div className="w-9 h-9 rounded-full bg-emerald-500/20 text-emerald-500 flex items-center justify-center shrink-0">
+                        <CheckCircle2 className="h-5 w-5" />
+                      </div>
+                      <div className="text-xs">
+                        <p className="font-bold text-foreground">Meeting Scheduled</p>
+                        <p className="text-muted-foreground">
+                          Confirmed for {effectiveDate} at {effectiveTime}. Your meeting room unlocks 5 minutes before the scheduled start time.
+                        </p>
+                      </div>
+                    </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <Button
-                    onClick={() => navigate(`/meeting/${roomLink}`)}
-                    className="w-full gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-medium"
-                  >
-                    <Video className="h-4 w-4" />
-                    Enter Meeting Room
-                  </Button>
-                  <Button
-                    variant="outline"
-                    onClick={() => navigate("/my-bookings")}
-                    className="w-full gap-2 border-border"
-                  >
-                    View in My Bookings
-                  </Button>
-                </div>
+                    <Button
+                      variant="outline"
+                      onClick={() => navigate("/my-bookings")}
+                      className="w-full gap-2 border-border"
+                    >
+                      View Schedule in My Bookings
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <div className="p-4 bg-amber-500/10 border border-amber-500/30 rounded-2xl flex items-center gap-3">
+                      <div className="w-9 h-9 rounded-full bg-amber-500/20 text-amber-500 flex items-center justify-center shrink-0">
+                        <Clock className="h-5 w-5" />
+                      </div>
+                      <div className="text-xs">
+                        <p className="font-bold text-foreground">Approved – Awaiting Schedule</p>
+                        <p className="text-muted-foreground">
+                          Your payment is verified and booking is approved. Our team will check {consultantName}&apos;s availability and call you to confirm the final date and time. Meeting access unlocks 5 minutes before your confirmed session.
+                        </p>
+                      </div>
+                    </div>
+
+                    <Button
+                      onClick={() => navigate("/my-bookings")}
+                      className="w-full gap-2"
+                    >
+                      View Status in My Bookings
+                    </Button>
+                  </>
+                )}
               </motion.div>
             )}
 

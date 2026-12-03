@@ -1,10 +1,12 @@
 import { useState, useEffect } from "react";
+import { Link } from "react-router-dom";
 import { 
   Search, Download, Video, Trash2, Copy, Check, ExternalLink, 
   Mail, CheckCircle, X, CreditCard, FileText, XCircle,
-  Clock, RefreshCw, AlertTriangle, Send
+  Clock, RefreshCw, AlertTriangle, Send, CalendarClock
 } from "lucide-react";
 import { validateUUID } from "@/utils/security";
+import { normalizeTimeSlot, getNowInIST } from "@/utils/timeSlots";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -33,19 +35,47 @@ import { toast } from "sonner";
 
 import {
   BookingLifecycleState,
+  CanonicalBookingStatus,
+  CANONICAL_STATUS_LABELS,
+  getCanonicalBookingStatus,
+  getBookingStatusLabel,
+  hasConfirmedSchedule,
+  canAdminApproveBooking,
+  canAdminScheduleBooking,
   getBookingState,
   isBookingConfirmed,
   isBookingPending,
   isBookingRejected,
 } from "@/utils/bookingLifecycle";
 
-export type { BookingLifecycleState };
-export { getBookingState, isBookingConfirmed, isBookingPending, isBookingRejected };
+export type { BookingLifecycleState, CanonicalBookingStatus };
+export {
+  CANONICAL_STATUS_LABELS,
+  getCanonicalBookingStatus,
+  getBookingStatusLabel,
+  hasConfirmedSchedule,
+  canAdminApproveBooking,
+  canAdminScheduleBooking,
+  getBookingState,
+  isBookingConfirmed,
+  isBookingPending,
+  isBookingRejected,
+};
 
 const statusColor = (b: any) => {
-  const state = typeof b === 'string' ? b : getBookingState(b);
-  if (state === "confirmed" || state === "completed") return "bg-green-500/15 text-green-500 border-green-500/30";
-  if (state === "rejected" || state === "cancelled") return "bg-destructive/15 text-destructive border-destructive/30";
+  const canonical: CanonicalBookingStatus =
+    typeof b === 'string'
+      ? (b as CanonicalBookingStatus)
+      : getCanonicalBookingStatus(b);
+  if (canonical === "meeting_scheduled" || canonical === "completed") {
+    return "bg-green-500/15 text-green-500 border-green-500/30";
+  }
+  if (canonical === "approved_awaiting_schedule") {
+    return "bg-blue-500/15 text-blue-500 border-blue-500/30";
+  }
+  if (canonical === "rejected" || canonical === "cancelled") {
+    return "bg-destructive/15 text-destructive border-destructive/30";
+  }
   return "bg-yellow-500/15 text-yellow-600 border-yellow-500/30";
 };
 
@@ -89,6 +119,14 @@ export default function AdminBookings() {
   const [bookingToReject, setBookingToReject] = useState<any | null>(null);
   const [rejectionReason, setRejectionReason] = useState("");
   const [isRejecting, setIsRejecting] = useState(false);
+
+  // Manual Schedule / Reschedule dialog state
+  const [scheduleDialogOpen, setScheduleDialogOpen] = useState(false);
+  const [bookingToSchedule, setBookingToSchedule] = useState<any | null>(null);
+  const [scheduleDate, setScheduleDate] = useState("");
+  const [scheduleTime, setScheduleTime] = useState("");
+  const [scheduleNotes, setScheduleNotes] = useState("");
+  const [scheduling, setScheduling] = useState(false);
 
   // SMTP test state
   const [smtpDialogOpen, setSmtpDialogOpen] = useState(false);
@@ -155,7 +193,7 @@ export default function AdminBookings() {
 
   // Form state
   const [form, setForm] = useState({
-    status: "pending" as "pending" | "confirmed" | "completed" | "cancelled" | "rejected",
+    status: "pending" as "pending" | "approved_awaiting_schedule" | "scheduled" | "confirmed" | "completed" | "cancelled" | "rejected",
     payment_status: "pending" as "pending" | "paid" | "refunded" | "rejected",
     meeting_room_id: "",
     date: "",
@@ -216,13 +254,92 @@ export default function AdminBookings() {
   const openEdit = (booking: any) => {
     setSelectedBooking(booking);
     setForm({
-      status: booking.status,
-      payment_status: booking.payment_status,
+      status: booking.status || "pending",
+      payment_status: booking.payment_status || "pending",
       meeting_room_id: booking.meeting_room_id || "",
-      date: booking.date,
-      time: booking.time
+      date: booking.date || "",
+      time: booking.time || ""
     });
     setDialogOpen(true);
+  };
+
+  const openScheduleDialog = (booking: any) => {
+    setBookingToSchedule(booking);
+    setScheduleDate(booking.date || getNowInIST().dateStr);
+    setScheduleTime(booking.time || "");
+    setScheduleNotes(booking.admin_schedule_notes || "");
+    setScheduleDialogOpen(true);
+  };
+
+  const handleConfirmSchedule = async () => {
+    if (scheduling || !bookingToSchedule) return;
+
+    const cleanDate = scheduleDate.trim();
+    const rawTime = scheduleTime.trim();
+    const normalizedTime = normalizeTimeSlot(rawTime) || rawTime;
+    const todayIst = getNowInIST().dateStr;
+
+    if (!cleanDate || !/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+      toast.error("Please select a valid confirmed meeting date (YYYY-MM-DD).");
+      return;
+    }
+    if (cleanDate < todayIst) {
+      toast.error("Confirmed meeting date cannot be in the past (IST).");
+      return;
+    }
+    if (!normalizedTime) {
+      toast.error("Please enter a confirmed meeting time (e.g., 10:30 AM or 14:30).");
+      return;
+    }
+
+    setScheduling(true);
+    const toastId = toast.loading("Saving confirmed schedule and sending notifications...");
+
+    try {
+      const res = await bookingsService.scheduleBooking({
+        bookingId: bookingToSchedule.id,
+        date: cleanDate,
+        time: normalizedTime,
+        notes: scheduleNotes.trim() || undefined,
+        expectedScheduleVersion: bookingToSchedule.schedule_version ?? undefined,
+      });
+
+      if (!res.success) {
+        toast.error(res.error || "Failed to save confirmed schedule.", { id: toastId });
+        return;
+      }
+
+      if (res.email?.consultantSent && res.email?.clientSent) {
+        toast.success(
+          `Meeting scheduled for ${cleanDate} at ${normalizedTime} IST! Consultant & client emails dispatched.`,
+          { id: toastId }
+        );
+      } else if (res.email?.consultantSent || res.email?.clientSent) {
+        toast.warning(
+          `Meeting schedule saved (${cleanDate} at ${normalizedTime} IST), but partial email notice: ${res.email?.error || "One recipient failed."}`,
+          { id: toastId, duration: 9000 }
+        );
+      } else if (res.duplicate) {
+        toast.success(res.message || "Schedule already up to date.", { id: toastId });
+      } else {
+        toast.warning(
+          `Meeting schedule saved (${cleanDate} at ${normalizedTime} IST), but email delivery failed: ${res.email?.error || "Check SMTP config and resend."}`,
+          { id: toastId, duration: 9000 }
+        );
+      }
+
+      setScheduleDialogOpen(false);
+      setBookingToSchedule(null);
+      setScheduleDate("");
+      setScheduleTime("");
+      setScheduleNotes("");
+      await loadBookings();
+    } catch (err: any) {
+      console.error("Schedule booking error:", err);
+      toast.error(err?.message || "Failed to schedule meeting.", { id: toastId });
+    } finally {
+      setScheduling(false);
+    }
   };
 
   const openDelete = (booking: any) => {
@@ -244,13 +361,15 @@ export default function AdminBookings() {
       const updates: any = {
         status: form.status,
         payment_status: form.payment_status,
-        date: form.date,
-        time: form.time
+        date: form.date ? form.date : null,
+        time: form.time ? form.time : null,
       };
 
-      // Auto-generate meeting room if status is confirmed and no room exists
-      if (form.status === "confirmed" && !form.meeting_room_id) {
+      // Only generate meeting room once meeting is actually scheduled/confirmed with date & time
+      if ((form.status === "scheduled" || form.status === "confirmed") && form.date && form.time && !form.meeting_room_id) {
         updates.meeting_room_id = `foundarly-${selectedBooking.id}`;
+      } else if (form.status === "approved_awaiting_schedule" || form.status === "pending") {
+        updates.meeting_room_id = form.meeting_room_id || null;
       } else if (form.meeting_room_id) {
         updates.meeting_room_id = form.meeting_room_id;
       }
@@ -303,40 +422,29 @@ export default function AdminBookings() {
   const sendBookingEmail = async (bookingId: string) => {
     setSendingEmailId(bookingId);
     try {
-      const result = await emailService.sendBookingConfirmation(bookingId);
+      const result = await bookingsService.resendScheduleEmail(bookingId);
       if (result.success) {
-        toast.success("Confirmation email sent successfully!");
-        setBookings(prev => prev.map(b => 
-          b.id === bookingId ? { ...b, email_sent: true } : b
-        ));
+        toast.success("Schedule notification emails sent to consultant and client!");
+        await loadBookings();
       } else {
         console.warn("Email sending failed:", result.error);
-        toast.error(result.error || "Failed to send confirmation email. Please check email service configuration.");
+        toast.error(result.error || "Failed to send schedule email. Please check email service configuration.");
       }
     } catch (error: any) {
       console.error('Email error:', error);
-      toast.error(error?.message || "Failed to send confirmation email.");
+      toast.error(error?.message || "Failed to send schedule email.");
     } finally {
       setSendingEmailId(null);
     }
   };
 
   const approveBooking = async (booking: any) => {
+    if (approvingId) return;
     setApprovingId(booking.id);
-    const toastId = toast.loading("Confirming booking & creating meeting room...");
+    const toastId = toast.loading("Approving booking...");
     try {
-      const meetingRoomId = booking.meeting_room_id || `foundarly-${booking.id}`;
-      const updates: any = {
-        status: "confirmed",
-        payment_status: "paid",
-        meeting_room_id: meetingRoomId,
-      };
-
-      // 1. Persist status and meeting room to database first
-      await bookingsService.update(booking.id, updates);
-      
-      // 2. If there's an associated UPI payment, mark as verified
-      if (booking.upi_payment && booking.upi_payment.id) {
+      // 1. Verify UPI payment if still pending
+      if (booking.upi_payment && booking.upi_payment.id && booking.upi_payment.status !== 'verified') {
         try {
           const validAdminId = (user?.id && validateUUID(user.id)) ? user.id : null;
           await upiPaymentService.verifyPayment(booking.upi_payment.id, validAdminId, "Approved by administrator");
@@ -345,31 +453,17 @@ export default function AdminBookings() {
         }
       }
 
-      // 3. Update local state immediately so user sees Confirmed status right away without Needs Verification
-      setBookings(prev => prev.map(b => 
-        b.id === booking.id ? { 
-          ...b, 
-          status: "confirmed", 
-          payment_status: "paid", 
-          meeting_room_id: meetingRoomId,
-          upi_payment: b.upi_payment ? { ...b.upi_payment, status: "verified" } : null 
-        } : b
-      ));
-
-      // 4. Send confirmation emails
-      toast.loading("Sending confirmation emails...", { id: toastId });
-      const emailRes = await emailService.sendBookingConfirmation(booking.id);
-      if (emailRes.success) {
-        toast.success("Booking confirmed! Confirmation emails dispatched to attendee and consultant.", { id: toastId });
-        setBookings(prev => prev.map(b => 
-          b.id === booking.id ? { ...b, email_sent: true } : b
-        ));
-      } else {
-        toast.warning(
-          `Booking confirmed in database! Email notice: ${emailRes.error || "Email delivery failed"}`,
-          { id: toastId, duration: 10000 }
-        );
+      // 2. Approve into Approved – Awaiting Schedule (NO meeting room activated & NO premature email sent)
+      const res = await bookingsService.approveBooking(booking.id);
+      if (!res.success) {
+        toast.error(res.error || "Failed to approve booking", { id: toastId });
+        return;
       }
+
+      toast.success(
+        "Booking approved! Status is now Approved – Awaiting Schedule. Coordinate availability and save the confirmed date & time next.",
+        { id: toastId, duration: 7000 }
+      );
 
       await loadBookings();
     } catch (error: any) {
@@ -381,7 +475,7 @@ export default function AdminBookings() {
   };
 
   const handleConfirmReject = async () => {
-    if (!bookingToReject) return;
+    if (!bookingToReject || isRejecting) return;
     setIsRejecting(true);
     const toastId = toast.loading("Rejecting booking...");
 
@@ -398,51 +492,27 @@ export default function AdminBookings() {
         }
       }
 
-      // 2. Update booking status in database
-      let finalStatus = 'rejected';
-      try {
-        await bookingsService.update(bookingToReject.id, {
-          status: 'rejected' as any,
-          payment_status: 'rejected',
-          reschedule_reason: reason,
-        });
-      } catch (err: any) {
-        console.warn("Retrying status update with 'cancelled' due to DB constraint:", err);
-        finalStatus = 'cancelled';
-        await bookingsService.update(bookingToReject.id, {
-          status: 'cancelled',
-          payment_status: 'rejected',
-          reschedule_reason: reason,
-        });
+      // 2. Transition booking to rejected via workflow
+      const rejectRes = await bookingsService.rejectBooking(bookingToReject.id, reason);
+      if (!rejectRes.success) {
+        toast.error(rejectRes.error || "Failed to reject booking", { id: toastId });
+        return;
       }
 
-      // 3. Immediately update local state
-      setBookings(prev => prev.map(b => 
-        b.id === bookingToReject.id 
-          ? { 
-              ...b, 
-              status: finalStatus, 
-              payment_status: 'rejected', 
-              rejection_reason: reason,
-              reschedule_reason: reason,
-              upi_payment: b.upi_payment ? { ...b.upi_payment, status: 'rejected' } : null 
-            }
-          : b
-      ));
-
       setRejectDialogOpen(false);
+      const rejectedId = bookingToReject.id;
       setBookingToReject(null);
       setRejectionReason("");
 
-      // 4. Send Rejection Email notification to client
+      // 3. Send rejection email notification to client
       toast.loading("Sending cancellation email to attendee...", { id: toastId });
-      const emailRes = await emailService.sendBookingRejection(bookingToReject.id, reason);
+      const emailRes = await emailService.sendBookingRejection(rejectedId, reason);
       if (emailRes.success) {
-        toast.success("Booking rejected and cancellation email delivered.", { id: toastId });
+        toast.success("Booking rejected and notification email delivered.", { id: toastId });
       } else {
         toast.warning(
           `Booking marked as rejected in database. Email notice: ${emailRes.error || "Email delivery failed"}`,
-          { id: toastId, duration: 10000 }
+          { id: toastId, duration: 8000 }
         );
       }
 
@@ -467,6 +537,10 @@ export default function AdminBookings() {
         transaction_id: 'DIRECT_VERIFICATION',
         status: booking.payment_status || 'pending',
         created_at: booking.created_at,
+        booking_date: booking.date || null,
+        booking_time: booking.time || null,
+        session_duration: booking.session_duration || 60,
+        booking_message: booking.message || null,
         is_direct: true,
       };
       setSelectedPayment(fallbackPayment);
@@ -479,12 +553,12 @@ export default function AdminBookings() {
   };
 
   const handleVerifyPayment = async () => {
-    if (!selectedPayment) return;
+    if (!selectedPayment || verifyingPayment) return;
     const targetBooking = selectedBooking || bookings.find(b => b.id === selectedPayment?.booking_id);
     if (!targetBooking) return;
     
     setVerifyingPayment(true);
-    const toastId = toast.loading("Verifying payment & confirming booking...");
+    const toastId = toast.loading("Verifying payment & approving booking...");
 
     try {
       const validAdminId = (user?.id && validateUUID(user.id)) ? user.id : null;
@@ -498,47 +572,25 @@ export default function AdminBookings() {
         }
       }
 
-      // 2. Persist confirmed booking and meeting room in database
-      const meetingRoomId = targetBooking.meeting_room_id || `foundarly-${targetBooking.id}`;
-      await bookingsService.update(targetBooking.id, {
-        status: "confirmed",
-        payment_status: "paid",
-        meeting_room_id: meetingRoomId,
-      });
-
-      // 3. Update local state immediately
-      setBookings(prev => prev.map(b => 
-        b.id === targetBooking.id 
-          ? { 
-              ...b, 
-              status: "confirmed", 
-              payment_status: "paid", 
-              meeting_room_id: meetingRoomId,
-              upi_payment: b.upi_payment ? { ...b.upi_payment, status: "verified" } : null 
-            }
-          : b
-      ));
+      // 2. Approve booking into Approved – Awaiting Schedule (never unlock meeting room or send schedule emails yet)
+      const approveRes = await bookingsService.approveBooking(
+        targetBooking.id,
+        adminNotes.trim() || undefined
+      );
+      if (!approveRes.success) {
+        toast.error(approveRes.error || "Failed to approve booking", { id: toastId });
+        return;
+      }
 
       setPaymentDialogOpen(false);
       setSelectedPayment(null);
       setSelectedBooking(null);
       setAdminNotes("");
 
-      // 4. Send confirmation emails in background
-      toast.loading("Sending confirmation emails...", { id: toastId });
-      const emailRes = await emailService.sendBookingConfirmation(targetBooking.id);
-      
-      if (emailRes.success) {
-        toast.success("Payment verified! Booking confirmed and confirmation emails delivered.", { id: toastId });
-        setBookings(prev => prev.map(b => 
-          b.id === targetBooking.id ? { ...b, email_sent: true } : b
-        ));
-      } else {
-        toast.warning(
-          `Booking confirmed in database! Confirmation email notice: ${emailRes.error || "Email delivery failed"}`,
-          { id: toastId, duration: 10000 }
-        );
-      }
+      toast.success(
+        "Payment verified! Booking is now Approved – Awaiting Schedule.",
+        { id: toastId }
+      );
 
       await loadBookings();
     } catch (error: any) {
@@ -579,14 +631,14 @@ export default function AdminBookings() {
         b.id,
         b.name,
         b.email,
-        b.consultants?.name || 'N/A',
-        new Date(b.date).toLocaleDateString(),
-        b.time,
+        getConsultantName(b),
+        b.date ? (!isNaN(new Date(b.date).getTime()) ? new Date(b.date).toLocaleDateString() : b.date) : 'Not scheduled',
+        b.time || 'Awaiting schedule',
         b.session_duration || 'N/A',
         b.session_price || 'N/A',
-        b.meeting_room_id || 'Not set',
+        b.meeting_room_id || 'Not generated yet',
         b.payment_status,
-        b.status,
+        getBookingStatusLabel(b),
         b.participants_count || 0,
         new Date(b.created_at).toLocaleString()
       ]);
@@ -621,13 +673,15 @@ export default function AdminBookings() {
     }
   };
 
-  // Status-based counts
+  // Canonical 6-state status counts
   const stats = {
     total: bookings.length,
-    pending: bookings.filter(isBookingPending).length,
-    confirmed: bookings.filter(isBookingConfirmed).length,
-    rejected: bookings.filter(isBookingRejected).length,
-    completed: bookings.filter(b => (b.status || "").toLowerCase().trim() === "completed").length,
+    pendingApproval: bookings.filter(b => getCanonicalBookingStatus(b) === "pending_approval").length,
+    awaitingSchedule: bookings.filter(b => getCanonicalBookingStatus(b) === "approved_awaiting_schedule").length,
+    scheduled: bookings.filter(b => getCanonicalBookingStatus(b) === "meeting_scheduled").length,
+    completed: bookings.filter(b => getCanonicalBookingStatus(b) === "completed").length,
+    rejected: bookings.filter(b => getCanonicalBookingStatus(b) === "rejected").length,
+    cancelled: bookings.filter(b => getCanonicalBookingStatus(b) === "cancelled").length,
     rescheduleRequests: bookings.filter(b => (b.status || "").toLowerCase().trim() === "missed" && (b.participants_count || 0) < 2).length,
   };
 
@@ -646,15 +700,20 @@ export default function AdminBookings() {
         emailStr.includes(searchStr) || 
         consultantNameStr.includes(searchStr);
 
+      const canonical = getCanonicalBookingStatus(b);
       let matchesStatus = true;
-      if (statusFilter === "pending") {
-        matchesStatus = isBookingPending(b);
-      } else if (statusFilter === "confirmed") {
-        matchesStatus = isBookingConfirmed(b);
-      } else if (statusFilter === "rejected") {
-        matchesStatus = isBookingRejected(b);
+      if (statusFilter === "pending_approval" || statusFilter === "pending") {
+        matchesStatus = canonical === "pending_approval";
+      } else if (statusFilter === "approved_awaiting_schedule") {
+        matchesStatus = canonical === "approved_awaiting_schedule";
+      } else if (statusFilter === "meeting_scheduled" || statusFilter === "confirmed") {
+        matchesStatus = canonical === "meeting_scheduled";
       } else if (statusFilter === "completed") {
-        matchesStatus = (b.status || "").toLowerCase().trim() === "completed";
+        matchesStatus = canonical === "completed";
+      } else if (statusFilter === "rejected") {
+        matchesStatus = canonical === "rejected";
+      } else if (statusFilter === "cancelled") {
+        matchesStatus = canonical === "cancelled";
       }
 
       const needsReschedule = (b.status || "").toLowerCase().trim() === "missed" && (b.participants_count || 0) < 2;
@@ -699,7 +758,7 @@ export default function AdminBookings() {
         </div>
 
         {/* Stats cards */}
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
           <div 
             className={`bg-card border rounded-lg p-4 cursor-pointer transition-colors ${
               statusFilter === "all" ? "border-primary shadow-sm" : "border-border hover:border-primary/50"
@@ -711,21 +770,39 @@ export default function AdminBookings() {
           </div>
           <div 
             className={`bg-card border rounded-lg p-4 cursor-pointer transition-colors ${
-              statusFilter === "pending" ? "border-yellow-500 shadow-sm" : "border-yellow-500/20 hover:border-yellow-500/50"
+              statusFilter === "pending_approval" ? "border-yellow-500 shadow-sm" : "border-yellow-500/20 hover:border-yellow-500/50"
             }`}
-            onClick={() => setStatusFilter("pending")}
+            onClick={() => setStatusFilter("pending_approval")}
           >
-            <p className="text-xs text-yellow-600 uppercase tracking-wider mb-1">Pending</p>
-            <p className="text-2xl font-bold text-yellow-600">{stats.pending}</p>
+            <p className="text-xs text-yellow-600 uppercase tracking-wider mb-1">Pending Approval</p>
+            <p className="text-2xl font-bold text-yellow-600">{stats.pendingApproval}</p>
           </div>
           <div 
             className={`bg-card border rounded-lg p-4 cursor-pointer transition-colors ${
-              statusFilter === "confirmed" ? "border-primary shadow-sm" : "border-primary/20 hover:border-primary/50"
+              statusFilter === "approved_awaiting_schedule" ? "border-blue-500 shadow-sm" : "border-blue-500/20 hover:border-blue-500/50"
             }`}
-            onClick={() => setStatusFilter("confirmed")}
+            onClick={() => setStatusFilter("approved_awaiting_schedule")}
           >
-            <p className="text-xs text-primary uppercase tracking-wider mb-1">Confirmed</p>
-            <p className="text-2xl font-bold text-primary">{stats.confirmed}</p>
+            <p className="text-xs text-blue-500 uppercase tracking-wider mb-1">Awaiting Schedule</p>
+            <p className="text-2xl font-bold text-blue-500">{stats.awaitingSchedule}</p>
+          </div>
+          <div 
+            className={`bg-card border rounded-lg p-4 cursor-pointer transition-colors ${
+              statusFilter === "meeting_scheduled" ? "border-green-500 shadow-sm" : "border-green-500/20 hover:border-green-500/50"
+            }`}
+            onClick={() => setStatusFilter("meeting_scheduled")}
+          >
+            <p className="text-xs text-green-500 uppercase tracking-wider mb-1">Scheduled</p>
+            <p className="text-2xl font-bold text-green-500">{stats.scheduled}</p>
+          </div>
+          <div 
+            className={`bg-card border rounded-lg p-4 cursor-pointer transition-colors ${
+              statusFilter === "completed" ? "border-primary shadow-sm" : "border-primary/20 hover:border-primary/50"
+            }`}
+            onClick={() => setStatusFilter("completed")}
+          >
+            <p className="text-xs text-primary uppercase tracking-wider mb-1">Completed</p>
+            <p className="text-2xl font-bold text-primary">{stats.completed}</p>
           </div>
           <div 
             className={`bg-card border rounded-lg p-4 cursor-pointer transition-colors ${
@@ -736,14 +813,6 @@ export default function AdminBookings() {
             <p className="text-xs text-destructive uppercase tracking-wider mb-1">Rejected</p>
             <p className="text-2xl font-bold text-destructive">{stats.rejected}</p>
           </div>
-          <div 
-            className="bg-card border border-orange-500/20 rounded-lg p-4 cursor-pointer hover:bg-orange-500/5 transition-colors"
-            onClick={() => setShowRescheduleOnly(!showRescheduleOnly)}
-          >
-            <p className="text-xs text-orange-600 uppercase tracking-wider mb-1">Reschedule</p>
-            <p className="text-2xl font-bold text-orange-600">{stats.rescheduleRequests}</p>
-            {showRescheduleOnly && <p className="text-xs text-orange-500 mt-1">Filtered</p>}
-          </div>
         </div>
       </div>
 
@@ -751,9 +820,12 @@ export default function AdminBookings() {
       <div className="flex flex-wrap items-center gap-2 border-b border-border pb-3">
         {[
           { id: "all", label: "All Bookings", count: stats.total, badgeClass: "bg-muted text-foreground" },
-          { id: "pending", label: "Pending", count: stats.pending, badgeClass: "bg-yellow-500/20 text-yellow-600" },
-          { id: "confirmed", label: "Confirmed", count: stats.confirmed, badgeClass: "bg-primary/20 text-primary" },
+          { id: "pending_approval", label: "Pending Admin Approval", count: stats.pendingApproval, badgeClass: "bg-yellow-500/20 text-yellow-600" },
+          { id: "approved_awaiting_schedule", label: "Approved – Awaiting Schedule", count: stats.awaitingSchedule, badgeClass: "bg-blue-500/20 text-blue-500" },
+          { id: "meeting_scheduled", label: "Meeting Scheduled", count: stats.scheduled, badgeClass: "bg-green-500/20 text-green-500" },
+          { id: "completed", label: "Completed", count: stats.completed, badgeClass: "bg-primary/20 text-primary" },
           { id: "rejected", label: "Rejected", count: stats.rejected, badgeClass: "bg-destructive/20 text-destructive" },
+          { id: "cancelled", label: "Cancelled", count: stats.cancelled, badgeClass: "bg-muted text-muted-foreground" },
         ].map((tab) => {
           const isActive = statusFilter === tab.id;
           return (
@@ -765,7 +837,7 @@ export default function AdminBookings() {
                 setStatusFilter(tab.id);
                 setShowRescheduleOnly(false);
               }}
-              className={`px-4 py-2 text-sm font-medium rounded-lg transition-all flex items-center gap-2 border ${
+              className={`px-3.5 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all flex items-center gap-2 border ${
                 isActive
                   ? "bg-primary/10 border-primary text-primary shadow-sm"
                   : "bg-card hover:bg-muted/40 border-border text-muted-foreground hover:text-foreground"
@@ -821,9 +893,18 @@ export default function AdminBookings() {
             </TableHeader>
             <TableBody>
               {filtered.map((b) => {
-                const isPending = isBookingPending(b);
-                const isConfirmed = isBookingConfirmed(b);
-                const isRejected = isBookingRejected(b);
+                const canonical = getCanonicalBookingStatus(b);
+                const statusLabel = getBookingStatusLabel(b);
+                const isPending = canAdminApproveBooking(b);
+                const canSchedule = canAdminScheduleBooking(b);
+                const isScheduledOrCompleted = canonical === "meeting_scheduled" || canonical === "completed";
+                const isRejectedOrCancelled = canonical === "rejected" || canonical === "cancelled";
+                const isPaid =
+                  b.payment_status === "paid" ||
+                  canonical === "approved_awaiting_schedule" ||
+                  canonical === "meeting_scheduled" ||
+                  canonical === "completed";
+                const scheduledDateReady = hasConfirmedSchedule(b);
 
                 return (
                   <TableRow key={b.id} className="group">
@@ -840,10 +921,14 @@ export default function AdminBookings() {
                       {getConsultantName(b)}
                     </TableCell>
                     <TableCell className="text-sm text-muted-foreground px-3 py-3 whitespace-nowrap">
-                      {b.date ? (!isNaN(new Date(b.date).getTime()) ? new Date(b.date).toLocaleDateString() : b.date) : 'N/A'}
+                      {scheduledDateReady && b.date
+                        ? (!isNaN(new Date(b.date).getTime()) ? new Date(b.date).toLocaleDateString() : b.date)
+                        : <span className="italic text-muted-foreground/70 text-xs">Not scheduled</span>}
                     </TableCell>
                     <TableCell className="text-sm text-muted-foreground px-3 py-3 whitespace-nowrap">
-                      {b.time || 'N/A'}
+                      {scheduledDateReady && b.time
+                        ? `${b.time} IST`
+                        : <span className="italic text-muted-foreground/70 text-xs">Awaiting schedule</span>}
                     </TableCell>
                     <TableCell className="text-sm text-muted-foreground px-3 py-3 whitespace-nowrap">
                       {b.session_duration ? `${b.session_duration} min` : 'N/A'}
@@ -852,7 +937,7 @@ export default function AdminBookings() {
                       {b.session_price ? formatPrice(b.session_price) : 'N/A'}
                     </TableCell>
                     <TableCell className="text-xs px-3 py-3 whitespace-nowrap">
-                      {b.meeting_room_id ? (
+                      {isScheduledOrCompleted && b.meeting_room_id ? (
                         <div className="flex items-center gap-1.5 whitespace-nowrap">
                           <div className="flex items-center gap-1 text-primary">
                             <Video className="h-3 w-3 shrink-0" />
@@ -875,37 +960,40 @@ export default function AdminBookings() {
                             variant="ghost"
                             size="sm"
                             className="h-6 w-6 p-0 shrink-0"
-                            onClick={() => window.open(`/meeting/${b.meeting_room_id}`, '_blank')}
-                            title="Open meeting room"
+                            asChild
+                            title="Open meeting page"
                           >
-                            <ExternalLink className="h-3 w-3" />
+                            <Link to={`/meeting/${b.meeting_room_id}`}>
+                              <ExternalLink className="h-3 w-3" />
+                            </Link>
                           </Button>
                         </div>
                       ) : (
-                        <span className="text-muted-foreground text-xs">Not generated</span>
+                        <span className="text-muted-foreground text-xs">
+                          {canonical === "approved_awaiting_schedule" ? "Unlocks on schedule" : "Not generated"}
+                        </span>
                       )}
                     </TableCell>
                     <TableCell className="text-xs font-medium px-3 py-3 whitespace-nowrap">
                       <div className="space-y-1.5">
                         <div className="flex items-center gap-2 whitespace-nowrap">
-                          {isConfirmed ? (
+                          {isPaid ? (
                             <span className="inline-flex items-center gap-1 font-semibold text-green-500">
                               <CheckCircle className="h-3.5 w-3.5 shrink-0" />
                               <span>Paid</span>
                             </span>
-                          ) : isRejected ? (
+                          ) : isRejectedOrCancelled ? (
                             <span className="inline-flex items-center gap-1 font-semibold text-destructive">
                               <XCircle className="h-3.5 w-3.5 shrink-0" />
-                              <span>Payment Rejected</span>
+                              <span>{b.payment_status === 'rejected' ? 'Payment Rejected' : 'Cancelled'}</span>
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 font-semibold text-yellow-600">
                               <Clock className="h-3.5 w-3.5 shrink-0" />
-                              <span>{b.payment_status === 'paid' ? 'Paid' : 'Pending'}</span>
+                              <span>Pending</span>
                             </span>
                           )}
 
-                          {/* Show Needs Verification badge ONLY when booking is strictly pending */}
                           {isPending && (
                             <Badge variant="outline" className="text-xs bg-amber-500/10 text-amber-600 border-amber-500/30 whitespace-nowrap">
                               {b.upi_payment ? "Needs Verification" : "Payment Pending"}
@@ -913,14 +1001,12 @@ export default function AdminBookings() {
                           )}
                         </div>
 
-                        {/* Transaction Reference when available */}
                         {b.upi_payment?.transaction_id && (
                           <div className="text-[11px] font-mono text-muted-foreground truncate max-w-[140px]" title={`UPI Transaction: ${b.upi_payment.transaction_id}`}>
                             Ref: {b.upi_payment.transaction_id}
                           </div>
                         )}
 
-                        {/* Quick Payment Verification Button - ONLY on strictly pending bookings */}
                         {isPending && (
                           <Button 
                             id={`verify-payment-btn-${b.id}`}
@@ -928,7 +1014,7 @@ export default function AdminBookings() {
                             size="sm" 
                             className="text-xs bg-amber-600 hover:bg-amber-700 text-white w-full whitespace-nowrap h-7"
                             onClick={() => openPaymentDialog(b)}
-                            title="Review payment details & verify"
+                            title="Review payment details & approve"
                           >
                             <CreditCard className="h-3.5 w-3.5 mr-1" />
                             <span className="text-xs font-semibold">Verify</span>
@@ -937,12 +1023,12 @@ export default function AdminBookings() {
                       </div>
                     </TableCell>
                     <TableCell className="px-3 py-3 whitespace-nowrap">
-                      <Badge variant="outline" className={`text-xs font-semibold ${statusColor(b)}`}>
-                        {isRejected ? "Rejected" : isConfirmed ? "Confirmed" : "Pending"}
+                      <Badge variant="outline" className={`text-xs font-semibold ${statusColor(canonical)}`}>
+                        {statusLabel}
                       </Badge>
                     </TableCell>
                     <TableCell className="text-center px-3 py-3 whitespace-nowrap">
-                      {isConfirmed && b.meeting_room_id && (
+                      {isScheduledOrCompleted && scheduledDateReady ? (
                         <div className="flex flex-col items-center gap-1">
                           <Button 
                             variant="ghost" 
@@ -950,7 +1036,7 @@ export default function AdminBookings() {
                             className="text-xs text-green-600 hover:text-green-700 hover:bg-green-50 h-8 w-8 p-0"
                             onClick={() => sendBookingEmail(b.id)}
                             disabled={sendingEmailId === b.id}
-                            title="Resend confirmation emails"
+                            title={b.consultant_notified_at ? "Resend schedule emails to consultant & client" : "Send schedule emails to consultant & client"}
                           >
                             {sendingEmailId === b.id ? (
                               <span className="w-3 h-3 border-2 border-green-600/30 border-t-green-600 rounded-full animate-spin" />
@@ -958,15 +1044,23 @@ export default function AdminBookings() {
                               <Mail className="h-4 w-4" />
                             )}
                           </Button>
-                          {b.email_sent && (
-                            <CheckCircle className="h-3 w-3 text-green-500" title="Email dispatched" />
+                          {b.consultant_notified_at ? (
+                            <span className="text-[10px] text-green-600 font-medium" title={`Notified at ${new Date(b.consultant_notified_at).toLocaleString()}`}>
+                              Notified
+                            </span>
+                          ) : (
+                            <span className="text-[10px] text-amber-600 font-medium">
+                              Resend
+                            </span>
                           )}
                         </div>
+                      ) : (
+                        <span className="text-[11px] text-muted-foreground">—</span>
                       )}
                     </TableCell>
-                    <TableCell className="sticky right-0 z-20 bg-card group-hover:bg-[color-mix(in_srgb,hsl(var(--muted))_50%,hsl(var(--card)))] transition-colors text-right px-3 py-3 whitespace-nowrap border-l border-b border-border group-last:border-b-0 shadow-[-4px_0_8px_-2px_rgba(0,0,0,0.06)] dark:shadow-[-4px_0_12px_-2px_rgba(0,0,0,0.3)] min-w-[270px] w-[270px]">
+                    <TableCell className="sticky right-0 z-20 bg-card group-hover:bg-[color-mix(in_srgb,hsl(var(--muted))_50%,hsl(var(--card)))] transition-colors text-right px-3 py-3 whitespace-nowrap border-l border-b border-border group-last:border-b-0 shadow-[-4px_0_8px_-2px_rgba(0,0,0,0.06)] dark:shadow-[-4px_0_12px_-2px_rgba(0,0,0,0.3)] min-w-[290px] w-[290px]">
                       <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
-                        {/* Pending actions */}
+                        {/* Pending Approval actions */}
                         {isPending && (
                           <>
                             <Button 
@@ -975,14 +1069,14 @@ export default function AdminBookings() {
                               className="text-xs bg-green-600 hover:bg-green-700 text-white h-7 px-2.5"
                               onClick={() => approveBooking(b)}
                               disabled={approvingId === b.id}
-                              title="Confirm booking and generate meeting room"
+                              title="Approve booking into Approved – Awaiting Schedule"
                             >
                               {approvingId === b.id ? (
-                                <span className="text-xs">Confirming...</span>
+                                <span className="text-xs">Approving...</span>
                               ) : (
                                 <>
                                   <CheckCircle className="h-3.5 w-3.5 mr-1" />
-                                  <span>Confirm</span>
+                                  <span>Approve</span>
                                 </>
                               )}
                             </Button>
@@ -999,18 +1093,34 @@ export default function AdminBookings() {
                           </>
                         )}
 
-                        {/* Confirmed actions: option to cancel / reject if needed */}
-                        {isConfirmed && (
-                          <Button 
-                            variant="ghost" 
-                            size="sm" 
-                            className="text-xs text-destructive hover:text-destructive hover:bg-destructive/10 h-7 px-2"
-                            onClick={() => openRejectDialog(b)}
-                            title="Reject or cancel this booking"
-                          >
-                            <XCircle className="h-3.5 w-3.5 mr-1" />
-                            <span>Reject</span>
-                          </Button>
+                        {/* Schedule / Reschedule action for Approved or Scheduled bookings */}
+                        {canSchedule && (
+                          <>
+                            <Button
+                              variant={canonical === "approved_awaiting_schedule" ? "default" : "outline"}
+                              size="sm"
+                              className={
+                                canonical === "approved_awaiting_schedule"
+                                  ? "text-xs bg-blue-600 hover:bg-blue-700 text-white h-7 px-2.5"
+                                  : "text-xs border-primary/40 text-primary hover:bg-primary/10 h-7 px-2.5"
+                              }
+                              onClick={() => openScheduleDialog(b)}
+                              title={canonical === "approved_awaiting_schedule" ? "Set confirmed meeting date & time" : "Update confirmed meeting schedule"}
+                            >
+                              <CalendarClock className="h-3.5 w-3.5 mr-1" />
+                              <span>{canonical === "approved_awaiting_schedule" ? "Schedule" : "Reschedule"}</span>
+                            </Button>
+                            <Button 
+                              variant="ghost" 
+                              size="sm" 
+                              className="text-xs text-destructive hover:text-destructive hover:bg-destructive/10 h-7 px-2"
+                              onClick={() => openRejectDialog(b)}
+                              title="Reject or cancel this booking"
+                            >
+                              <XCircle className="h-3.5 w-3.5 mr-1" />
+                              <span>Reject</span>
+                            </Button>
+                          </>
                         )}
 
                         <Button 
@@ -1072,10 +1182,12 @@ export default function AdminBookings() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="pending">Pending</SelectItem>
-                  <SelectItem value="confirmed">Confirmed</SelectItem>
-                  <SelectItem value="rejected">Rejected</SelectItem>
+                  <SelectItem value="pending">Pending Admin Approval</SelectItem>
+                  <SelectItem value="approved_awaiting_schedule">Approved – Awaiting Schedule</SelectItem>
+                  <SelectItem value="scheduled">Meeting Scheduled</SelectItem>
+                  <SelectItem value="confirmed">Confirmed (Legacy)</SelectItem>
                   <SelectItem value="completed">Completed</SelectItem>
+                  <SelectItem value="rejected">Rejected</SelectItem>
                   <SelectItem value="cancelled">Cancelled</SelectItem>
                 </SelectContent>
               </Select>
@@ -1119,29 +1231,30 @@ export default function AdminBookings() {
                   </Button>
                 )}
               </div>
-              <p className="text-xs text-muted-foreground">Required for confirmed bookings</p>
+              <p className="text-xs text-muted-foreground">Active only once meeting is scheduled</p>
             </div>
 
             {/* Reschedule Section */}
             <div className="pt-4 border-t border-border space-y-4">
-              <Label className="text-sm font-semibold">Reschedule Meeting</Label>
+              <Label className="text-sm font-semibold">Schedule / Reschedule Date &amp; Time</Label>
               
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-2">
-                  <Label className="text-xs">New Date</Label>
+                  <Label className="text-xs">Date (IST)</Label>
                   <Input 
                     type="date"
                     value={form.date} 
                     onChange={(e) => setForm({ ...form, date: e.target.value })}
                     className="bg-background border-border text-sm"
-                    min={new Date().toISOString().split('T')[0]}
+                    min={getNowInIST().dateStr}
                   />
                 </div>
                 
                 <div className="space-y-2">
-                  <Label className="text-xs">New Time</Label>
+                  <Label className="text-xs">Time (IST)</Label>
                   <Input 
-                    type="time"
+                    type="text"
+                    placeholder="e.g. 10:30 AM"
                     value={form.time} 
                     onChange={(e) => setForm({ ...form, time: e.target.value })}
                     className="bg-background border-border text-sm"
@@ -1154,8 +1267,8 @@ export default function AdminBookings() {
               <div className="bg-secondary/30 p-3 rounded-lg space-y-1 text-sm">
                 <p><span className="text-muted-foreground">Attendee:</span> {selectedBooking.name}</p>
                 <p><span className="text-muted-foreground">Email:</span> {selectedBooking.email}</p>
-                <p><span className="text-muted-foreground">Original Date:</span> {new Date(selectedBooking.date).toLocaleDateString()}</p>
-                <p><span className="text-muted-foreground">Original Time:</span> {selectedBooking.time}</p>
+                <p><span className="text-muted-foreground">Current Date:</span> {selectedBooking.date ? new Date(selectedBooking.date).toLocaleDateString() : "Not scheduled"}</p>
+                <p><span className="text-muted-foreground">Current Time:</span> {selectedBooking.time || "Awaiting schedule"}</p>
               </div>
             )}
           </div>
@@ -1188,7 +1301,7 @@ export default function AdminBookings() {
                 <p><span className="text-muted-foreground">Attendee:</span> <strong className="text-foreground">{bookingToReject.name}</strong></p>
                 <p><span className="text-muted-foreground">Email:</span> {bookingToReject.email}</p>
                 <p><span className="text-muted-foreground">Consultant:</span> {getConsultantName(bookingToReject)}</p>
-                <p><span className="text-muted-foreground">Date:</span> {new Date(bookingToReject.date).toLocaleDateString()} at {bookingToReject.time}</p>
+                <p><span className="text-muted-foreground">Schedule:</span> {bookingToReject.date ? `${new Date(bookingToReject.date).toLocaleDateString()} at ${bookingToReject.time || 'TBD'}` : 'Not scheduled yet'}</p>
               </div>
 
               <div className="space-y-2">
@@ -1323,11 +1436,11 @@ export default function AdminBookings() {
                 <div className="grid grid-cols-2 gap-3 text-sm">
                   <div>
                     <p className="text-muted-foreground text-xs">Date</p>
-                    <p className="font-medium">{new Date(selectedPayment.booking_date).toLocaleDateString()}</p>
+                    <p className="font-medium">{selectedPayment.booking_date ? new Date(selectedPayment.booking_date).toLocaleDateString() : "To be scheduled after approval"}</p>
                   </div>
                   <div>
                     <p className="text-muted-foreground text-xs">Time</p>
-                    <p className="font-medium">{selectedPayment.booking_time}</p>
+                    <p className="font-medium">{selectedPayment.booking_time || "Awaiting admin coordination"}</p>
                   </div>
                   <div className="col-span-2">
                     <p className="text-muted-foreground text-xs">Duration</p>
@@ -1384,7 +1497,7 @@ export default function AdminBookings() {
               onClick={handleVerifyPayment}
               disabled={verifyingPayment}
             >
-              {verifyingPayment ? "Processing..." : "Verify & Confirm"}
+              {verifyingPayment ? "Processing..." : "Verify & Approve"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1576,6 +1689,79 @@ export default function AdminBookings() {
             <Button size="sm" onClick={runSmtpTest} disabled={testingSmtp}>
               <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${testingSmtp ? 'animate-spin' : ''}`} />
               Re-test Connection
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {/* Manual Schedule / Reschedule Meeting Dialog */}
+      <Dialog open={scheduleDialogOpen} onOpenChange={setScheduleDialogOpen}>
+        <DialogContent className="bg-card border-border max-w-md">
+          <DialogHeader>
+            <DialogTitle className="font-display flex items-center gap-2">
+              <CalendarClock className="h-5 w-5 text-primary" />
+              {bookingToSchedule && getCanonicalBookingStatus(bookingToSchedule) === "meeting_scheduled"
+                ? "Update Meeting Schedule"
+                : "Confirm Meeting Schedule"}
+            </DialogTitle>
+            <DialogDescription className="text-muted-foreground text-sm">
+              Enter the mutually agreed date and IST time after confirming with the consultant and client. Saving automatically notifies both parties via email.
+            </DialogDescription>
+          </DialogHeader>
+          {bookingToSchedule && (
+            <div className="space-y-4 py-2">
+              <div className="bg-secondary/30 rounded-lg p-3 text-xs space-y-1">
+                <p><span className="text-muted-foreground">Client:</span> <strong className="text-foreground">{bookingToSchedule.name}</strong> ({bookingToSchedule.email})</p>
+                <p><span className="text-muted-foreground">Consultant:</span> <strong className="text-foreground">{getConsultantName(bookingToSchedule)}</strong></p>
+                <p><span className="text-muted-foreground">Duration:</span> {bookingToSchedule.session_duration || 60} minutes</p>
+                {hasConfirmedSchedule(bookingToSchedule) && (
+                  <p className="text-amber-500 font-medium pt-1">
+                    Current Schedule: {bookingToSchedule.date} at {bookingToSchedule.time} IST
+                  </p>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="schedule-date" className="text-xs font-medium">Confirmed Date *</Label>
+                  <Input
+                    id="schedule-date"
+                    type="date"
+                    value={scheduleDate}
+                    onChange={(e) => setScheduleDate(e.target.value)}
+                    min={getNowInIST().dateStr}
+                    className="bg-background border-border text-sm"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="schedule-time" className="text-xs font-medium">Confirmed Time (IST) *</Label>
+                  <Input
+                    id="schedule-time"
+                    type="time"
+                    value={scheduleTime}
+                    onChange={(e) => setScheduleTime(e.target.value)}
+                    className="bg-background border-border text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="schedule-notes" className="text-xs font-medium">Admin Coordination Notes (Optional)</Label>
+                <Textarea
+                  id="schedule-notes"
+                  placeholder="Notes from consultant/client coordination call..."
+                  value={scheduleNotes}
+                  onChange={(e) => setScheduleNotes(e.target.value)}
+                  className="bg-background border-border min-h-[75px] text-sm"
+                />
+              </div>
+            </div>
+          )}
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button variant="outline" onClick={() => setScheduleDialogOpen(false)} disabled={scheduling}>
+              Cancel
+            </Button>
+            <Button onClick={handleConfirmSchedule} disabled={scheduling} className="glow-gold-sm">
+              {scheduling ? "Saving & Sending..." : "Save Schedule & Notify"}
             </Button>
           </DialogFooter>
         </DialogContent>

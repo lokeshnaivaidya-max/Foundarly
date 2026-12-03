@@ -421,7 +421,7 @@ export default function ConsultantProfile() {
                     </div>
                   </div>
                   <Badge variant="outline" className="border-emerald-500/30 text-emerald-400 bg-emerald-500/10 text-xs py-1 px-3">
-                    {consultant.availability || "Flexible Slots Available"}
+                    {consultant.availability || "Coordinated After Booking"}
                   </Badge>
                 </div>
               </motion.div>
@@ -436,7 +436,7 @@ export default function ConsultantProfile() {
                 <div className="flex items-center justify-between pb-3 border-b border-border">
                   <h3 className="font-display font-bold text-lg text-foreground">Book Session</h3>
                   <Badge variant="outline" className="bg-primary/10 text-primary border-primary/20 text-[10px]">
-                    Instant Slot
+                    1-on-1 Session
                   </Badge>
                 </div>
 
@@ -499,7 +499,7 @@ export default function ConsultantProfile() {
                 </Button>
 
                 <p className="text-[10px] text-center text-muted-foreground">
-                  🔒 100% Secure encrypted transaction & summary report guaranteed.
+                  🔒 Verified booking flow · Our team coordinates & confirms your session schedule after admin approval.
                 </p>
 
                 {/* Social Links Section */}

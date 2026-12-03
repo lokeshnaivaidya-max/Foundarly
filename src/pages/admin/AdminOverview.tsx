@@ -19,7 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
-import { isUserAdmin } from "@/lib/authorization";
+import { getBookingStatusLabel, getCanonicalBookingStatus, hasConfirmedSchedule } from "@/utils/bookingLifecycle";
 
 export default function AdminOverview() {
   const { formatPrice } = useCurrency();
@@ -86,13 +86,27 @@ export default function AdminOverview() {
       const usersCount = profilesRes.status === 'fulfilled' ? profilesRes.value : 0;
 
       const totalBookings = bookings.length;
-      const pendingBookings = bookings.filter(b => b.status === 'pending').length;
-      const confirmedBookings = bookings.filter(b => b.status === 'confirmed').length;
-      const cancelledBookings = bookings.filter(b => b.status === 'cancelled').length;
+      const pendingBookings = bookings.filter(b => getCanonicalBookingStatus(b) === 'pending_approval').length;
+      const confirmedBookings = bookings.filter(b => {
+        const canonical = getCanonicalBookingStatus(b);
+        return canonical === 'approved_awaiting_schedule' || canonical === 'meeting_scheduled' || canonical === 'completed';
+      }).length;
+      const cancelledBookings = bookings.filter(b => {
+        const canonical = getCanonicalBookingStatus(b);
+        return canonical === 'cancelled' || canonical === 'rejected';
+      }).length;
       const pendingPaymentsCount = paymentsList.filter((p: any) => p.status === 'pending').length;
 
       const totalRevenue = bookings
-        .filter(b => b.payment_status === 'paid' || b.status === 'confirmed' || b.status === 'completed')
+        .filter(b => {
+          const canonical = getCanonicalBookingStatus(b);
+          return (
+            b.payment_status === 'paid' ||
+            canonical === 'approved_awaiting_schedule' ||
+            canonical === 'meeting_scheduled' ||
+            canonical === 'completed'
+          );
+        })
         .reduce((sum, b) => sum + Number(b.session_price || 0), 0);
 
       setStats({
@@ -159,22 +173,22 @@ export default function AdminOverview() {
       trend: "All-time bookings",
     },
     {
-      label: "Pending Bookings",
+      label: "Pending Approval",
       value: String(stats.pendingBookings),
       icon: Clock,
-      trend: "Awaiting confirmation",
+      trend: "Awaiting admin approval",
     },
     {
-      label: "Confirmed Bookings",
+      label: "Approved & Active",
       value: String(stats.confirmedBookings),
       icon: CheckCircle2,
-      trend: "Scheduled & active",
+      trend: "Awaiting schedule & scheduled",
     },
     {
-      label: "Cancelled Bookings",
+      label: "Rejected / Cancelled",
       value: String(stats.cancelledBookings),
       icon: XCircle,
-      trend: "Cancelled sessions",
+      trend: "Closed bookings",
     },
     {
       label: "Total Users",
@@ -264,30 +278,39 @@ export default function AdminOverview() {
             </div>
           ) : (
             <div className="space-y-3">
-              {recentBookings.map((b) => (
-                <div 
-                  key={b.id} 
-                  className="flex items-center justify-between p-3 rounded-lg border border-border bg-background/50 hover:bg-background transition-colors cursor-pointer"
-                  onClick={() => navigate("/admin/bookings")}
-                >
-                  <div className="space-y-1">
-                    <p className="text-sm font-medium text-foreground">{b.name}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {new Date(b.date).toLocaleDateString()} at {b.time}
-                    </p>
+              {recentBookings.map((b) => {
+                const canonical = getCanonicalBookingStatus(b);
+                const statusLabel = getBookingStatusLabel(b);
+                const scheduleText = hasConfirmedSchedule(b)
+                  ? `${new Date(b.date).toLocaleDateString()} at ${b.time}`
+                  : "Awaiting Admin Schedule";
+                return (
+                  <div 
+                    key={b.id} 
+                    className="flex items-center justify-between p-3 rounded-lg border border-border bg-background/50 hover:bg-background transition-colors cursor-pointer"
+                    onClick={() => navigate("/admin/bookings")}
+                  >
+                    <div className="space-y-1">
+                      <p className="text-sm font-medium text-foreground">{b.name}</p>
+                      <p className="text-xs text-muted-foreground">{scheduleText}</p>
+                    </div>
+                    <div className="text-right space-y-1">
+                      <p className="text-xs font-bold text-primary">{formatPrice(b.session_price || 0)}</p>
+                      <Badge variant="outline" className={`text-[10px] ${
+                        canonical === "meeting_scheduled" || canonical === "completed"
+                          ? "bg-emerald-500/10 text-emerald-500 border-emerald-500/20"
+                          : canonical === "approved_awaiting_schedule"
+                          ? "bg-blue-500/10 text-blue-500 border-blue-500/20"
+                          : canonical === "pending_approval"
+                          ? "bg-amber-500/10 text-amber-500 border-amber-500/20"
+                          : "bg-rose-500/10 text-rose-500 border-rose-500/20"
+                      }`}>
+                        {statusLabel}
+                      </Badge>
+                    </div>
                   </div>
-                  <div className="text-right space-y-1">
-                    <p className="text-xs font-bold text-primary">{formatPrice(b.session_price || 0)}</p>
-                    <Badge variant="outline" className={`text-[10px] uppercase ${
-                      b.status === "confirmed" ? "bg-emerald-500/10 text-emerald-500 border-emerald-500/20" :
-                      b.status === "pending" ? "bg-amber-500/10 text-amber-500 border-amber-500/20" :
-                      "bg-rose-500/10 text-rose-500 border-rose-500/20"
-                    }`}>
-                      {b.status}
-                    </Badge>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

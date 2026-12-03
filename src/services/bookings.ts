@@ -76,8 +76,8 @@ export const bookingsService = {
           // Failed, rejected, or refunded payments NEVER block slots
           if (paymentStatus === 'failed' || paymentStatus === 'rejected' || paymentStatus === 'refunded') return false;
 
-          // Confirmed / completed bookings ALWAYS block slots
-          if (status === 'confirmed' || status === 'completed') return true;
+          // Scheduled / confirmed / completed bookings ALWAYS block slots
+          if (status === 'scheduled' || status === 'confirmed' || status === 'completed') return true;
 
           // Pending checkout: blocks ONLY if created within the 15-minute window
           if (status === 'pending' || paymentStatus === 'pending') {
@@ -94,7 +94,20 @@ export const bookingsService = {
       return [];
     }
   },
-  async getAll(statusFilter?: 'all' | 'pending' | 'confirmed' | 'rejected' | string) {
+  async getAll(
+    statusFilter?:
+      | 'all'
+      | 'pending'
+      | 'pending_approval'
+      | 'approved_awaiting_schedule'
+      | 'scheduled'
+      | 'meeting_scheduled'
+      | 'confirmed'
+      | 'completed'
+      | 'rejected'
+      | 'cancelled'
+      | string
+  ) {
     console.log(`[BookingsService.getAll] Fetching bookings with filter: ${statusFilter || 'all'}...`);
     let rawBookings: any[] = [];
 
@@ -118,7 +131,34 @@ export const bookingsService = {
     } catch (apiErr) {
       console.warn('[BookingsService.getAll] Admin bookings API notice, attempting direct query:', apiErr);
     }
-    
+
+    const applyStatusFilter = (q: any) => {
+      if (!statusFilter || statusFilter === 'all') return q;
+      const sf = statusFilter.toLowerCase().trim();
+      if (sf === 'pending' || sf === 'pending_approval') {
+        return q.in('status', ['pending', 'pending_approval']).neq('payment_status', 'rejected');
+      }
+      if (sf === 'approved_awaiting_schedule') {
+        return q.eq('status', 'approved_awaiting_schedule').neq('payment_status', 'rejected');
+      }
+      if (sf === 'scheduled' || sf === 'meeting_scheduled') {
+        return q.in('status', ['scheduled', 'confirmed']).neq('payment_status', 'rejected');
+      }
+      if (sf === 'confirmed') {
+        return q.in('status', ['approved_awaiting_schedule', 'scheduled', 'confirmed', 'completed']).neq('payment_status', 'rejected');
+      }
+      if (sf === 'completed') {
+        return q.eq('status', 'completed');
+      }
+      if (sf === 'cancelled') {
+        return q.eq('status', 'cancelled');
+      }
+      if (sf === 'rejected') {
+        return q.or('status.in.(rejected,cancelled),payment_status.eq.rejected');
+      }
+      return q;
+    };
+
     // 2. Direct Supabase query fallback
     try {
       let query = supabase
@@ -132,30 +172,16 @@ export const bookingsService = {
           )
         `, { count: 'exact' });
 
-      if (statusFilter === 'pending') {
-        query = query.eq('status', 'pending').neq('payment_status', 'rejected');
-      } else if (statusFilter === 'confirmed') {
-        query = query.in('status', ['confirmed', 'completed']).neq('payment_status', 'rejected');
-      } else if (statusFilter === 'rejected') {
-        query = query.or('status.in.(rejected,cancelled),payment_status.eq.rejected');
-      }
-      
+      query = applyStatusFilter(query);
       const response = await query.order('created_at', { ascending: false });
-      
+
       if (response.error) {
         console.warn('[BookingsService.getAll] Joined query failed, attempting flat select fallback:', response.error);
         let fallbackQuery = supabase
           .from('bookings')
           .select('*');
 
-        if (statusFilter === 'pending') {
-          fallbackQuery = fallbackQuery.eq('status', 'pending').neq('payment_status', 'rejected');
-        } else if (statusFilter === 'confirmed') {
-          fallbackQuery = fallbackQuery.in('status', ['confirmed', 'completed']).neq('payment_status', 'rejected');
-        } else if (statusFilter === 'rejected') {
-          fallbackQuery = fallbackQuery.or('status.in.(rejected,cancelled),payment_status.eq.rejected');
-        }
-
+        fallbackQuery = applyStatusFilter(fallbackQuery);
         const fallbackResponse = await fallbackQuery.order('created_at', { ascending: false });
 
         if (fallbackResponse.error) {
@@ -313,12 +339,21 @@ export const bookingsService = {
     }
 
     const newBookingId = booking.id || crypto.randomUUID();
-    const rawTime = (booking.time || 'Flexible').trim();
-    const normalizedTime = rawTime.toLowerCase() === 'flexible' ? 'Flexible' : normalizeTimeSlot(rawTime);
+    const rawDate = typeof booking.date === 'string' ? booking.date.trim() : '';
+    const rawTime = typeof booking.time === 'string' ? booking.time.trim() : '';
+    const hasExplicitSchedule = Boolean(rawDate);
 
-    // Validate date format
-    if (!validateDate(booking.date)) {
-      throw new Error('Invalid date format (must be YYYY-MM-DD)');
+    let normalizedDate: string | null = null;
+    let normalizedTime: string | null = null;
+
+    if (hasExplicitSchedule) {
+      if (!validateDate(rawDate)) {
+        throw new Error('Invalid date format (must be YYYY-MM-DD)');
+      }
+      normalizedDate = rawDate;
+      normalizedTime = !rawTime || rawTime.toLowerCase() === 'flexible'
+        ? 'Flexible'
+        : normalizeTimeSlot(rawTime);
     }
 
     const duration = booking.session_duration === 30 ? 30 : 60;
@@ -337,35 +372,35 @@ export const bookingsService = {
         ? (Number(consultant.pricing_30) || settings.pricing.pricing_30 || 1000)
         : (Number(consultant.pricing_60) || settings.pricing.pricing_60 || 1299);
 
-      // Verify date is not blocked or an off day for this consultant
-      const dayStatus = checkDayAvailability(booking.date, settings);
-      if (dayStatus.isBlocked) {
-        throw new Error(`Consultant is unavailable on ${booking.date} (${dayStatus.blockedReason || 'Blocked Date'}). Please select another date.`);
-      }
-      if (dayStatus.isDayOff) {
-        throw new Error(`Consultant does not schedule consultations on ${booking.date}. Please select an available working day.`);
+      // Only check consultant schedule when an explicit date was passed
+      if (normalizedDate) {
+        const dayStatus = checkDayAvailability(normalizedDate, settings);
+        if (dayStatus.isBlocked) {
+          throw new Error(`Consultant is unavailable on ${normalizedDate} (${dayStatus.blockedReason || 'Blocked Date'}). Please select another date.`);
+        }
+        if (dayStatus.isDayOff) {
+          throw new Error(`Consultant does not schedule consultations on ${normalizedDate}. Please select an available working day.`);
+        }
       }
     }
 
     // Server-side authoritative price calculation: never trust arbitrary client prices
-    // If client supplied a lower price with an applied referral discount, clamp safely
     let finalSessionPrice = authoritativeBasePrice;
     if (typeof booking.session_price === 'number') {
       finalSessionPrice = Math.max(0, Math.min(authoritativeBasePrice, booking.session_price));
     }
 
-    // Validate slot is not in the past (if specific time provided)
-    if (normalizedTime !== 'Flexible') {
-      if (isSlotInPast(booking.date, normalizedTime)) {
+    // Validate slot only when both explicit date and non-Flexible time are present
+    if (normalizedDate && normalizedTime && normalizedTime !== 'Flexible') {
+      if (isSlotInPast(normalizedDate, normalizedTime)) {
         throw new Error('Selected consultation slot is in the past or starts too soon. Please select an upcoming slot.');
       }
 
-      // Check slot availability in Supabase to prevent double-booking
       const { data: existingBookings, error: slotCheckError } = await supabase
         .from('bookings')
         .select('id, time, status, payment_status, created_at')
         .eq('consultant_id', validConsultantId)
-        .eq('date', booking.date);
+        .eq('date', normalizedDate);
 
       if (!slotCheckError && existingBookings && existingBookings.length > 0) {
         const nowMs = Date.now();
@@ -379,15 +414,11 @@ export const bookingsService = {
           const status = (b.status || '').toLowerCase().trim();
           const paymentStatus = (b.payment_status || '').toLowerCase().trim();
 
-          // Cancelled or rejected bookings NEVER block slots
           if (status === 'cancelled' || status === 'rejected') return false;
-          // Failed, rejected, or refunded payments NEVER block slots
           if (paymentStatus === 'failed' || paymentStatus === 'rejected' || paymentStatus === 'refunded') return false;
 
-          // Confirmed / completed bookings ALWAYS block
-          if (status === 'confirmed' || status === 'completed') return true;
+          if (status === 'scheduled' || status === 'confirmed' || status === 'completed') return true;
 
-          // Pending checkout: blocks ONLY if created within 15 minutes
           if (status === 'pending' || paymentStatus === 'pending') {
             const createdAtMs = b.created_at ? new Date(b.created_at).getTime() : 0;
             return (nowMs - createdAtMs) < PENDING_EXPIRY_MS;
@@ -397,25 +428,26 @@ export const bookingsService = {
         });
 
         if (isConflict) {
-          throw new Error(`The time slot ${normalizedTime} on ${booking.date} is already booked for this consultant. Please choose another slot.`);
+          throw new Error(`The time slot ${normalizedTime} on ${normalizedDate} is already booked for this consultant. Please choose another slot.`);
         }
       }
     }
 
-    // Prepare payload
+    // Prepare payload (meeting_room_id stays null until admin confirms & schedules)
     const sanitizedBooking = {
       id: newBookingId,
       user_id: validateUUID(booking.user_id || '') ? booking.user_id : null,
       consultant_id: validConsultantId,
       name: sanitizeString(booking.name),
       email: booking.email.toLowerCase().trim(),
-      date: booking.date,
+      date: normalizedDate,
       time: normalizedTime,
       message: booking.message ? sanitizeString(booking.message) : null,
       session_duration: duration,
       session_price: finalSessionPrice,
       status: booking.status || 'pending',
       payment_status: booking.payment_status || 'pending',
+      meeting_room_id: null,
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     };
@@ -636,10 +668,212 @@ export const bookingsService = {
     if (!validateDate(newDate) || !validateTime(newTime)) {
       throw new Error('Invalid date or time format');
     }
-    return this.update(id, { 
-      date: newDate, 
+    return this.update(id, {
+      date: newDate,
       time: newTime,
-      status: 'confirmed'
+      status: 'scheduled',
     });
+  },
+
+  /**
+   * Admin Step 1: Approve booking & verify payment -> Approved – Awaiting Schedule.
+   * Never activates the meeting room or sends scheduled confirmation emails yet.
+   */
+  async approveBooking(
+    bookingId: string,
+    adminNotes?: string
+  ): Promise<{ success: boolean; booking?: any; message?: string; error?: string; code?: string; idempotent?: boolean }> {
+    if (!validateUUID(bookingId)) {
+      return { success: false, error: 'Invalid booking ID', code: 'INVALID_BOOKING_ID' };
+    }
+
+    const { data: sessionData } = await supabase.auth.getSession();
+    const token = sessionData?.session?.access_token;
+
+    if (token && typeof fetch === 'function') {
+      try {
+        const res = await fetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}/approve`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ adminNotes }),
+        });
+        const json = await res.json().catch(() => null);
+        if (json) return json;
+        if (!res.ok) {
+          return { success: false, error: `Server returned status ${res.status}` };
+        }
+      } catch {
+        // Fall through to Supabase fallback if local API unreachable
+      }
+    }
+
+    try {
+      const updated = await this.update(bookingId, {
+        status: 'approved_awaiting_schedule' as any,
+        payment_status: 'paid',
+        meeting_room_id: null,
+        updated_at: new Date().toISOString(),
+      });
+      return {
+        success: true,
+        booking: updated,
+        message: 'Booking approved and moved to Approved – Awaiting Schedule.',
+      };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Failed to approve booking' };
+    }
+  },
+
+  /**
+   * Admin Step: Reject booking & payment consistently and notify client safely.
+   */
+  async rejectBooking(
+    bookingId: string,
+    reason?: string,
+    notifyClient = true
+  ): Promise<{ success: boolean; booking?: any; message?: string; error?: string; code?: string; emailDelivery?: any }> {
+    if (!validateUUID(bookingId)) {
+      return { success: false, error: 'Invalid booking ID', code: 'INVALID_BOOKING_ID' };
+    }
+
+    const { data: sessionData } = await supabase.auth.getSession();
+    const token = sessionData?.session?.access_token;
+
+    if (token && typeof fetch === 'function') {
+      try {
+        const res = await fetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}/reject`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ reason, notifyClient }),
+        });
+        const json = await res.json().catch(() => null);
+        if (json) return json;
+        if (!res.ok) {
+          return { success: false, error: `Server returned status ${res.status}` };
+        }
+      } catch {
+        // Fall through to Supabase fallback
+      }
+    }
+
+    try {
+      const cleanReason = reason ? sanitizeString(reason) : 'Payment verification failed or booking declined by administrator.';
+      const updated = await this.update(bookingId, {
+        status: 'rejected',
+        payment_status: 'rejected',
+        rejection_reason: cleanReason,
+        reschedule_reason: cleanReason,
+        updated_at: new Date().toISOString(),
+      } as any);
+      return {
+        success: true,
+        booking: updated,
+        message: 'Booking rejected.',
+      };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Failed to reject booking' };
+    }
+  },
+
+  /**
+   * Admin Step 2: Enter & save confirmed meeting date and time -> Meeting Scheduled.
+   * Assigns meeting room and triggers consultant + client emails safely on the server.
+   */
+  async scheduleBooking(params: {
+    bookingId: string;
+    date: string;
+    time: string;
+    adminNotes?: string;
+    expectedScheduleVersion?: number;
+    sendEmails?: boolean;
+  }): Promise<{
+    success: boolean;
+    booking?: any;
+    message?: string;
+    error?: string;
+    code?: string;
+    idempotent?: boolean;
+    isReschedule?: boolean;
+    emailDelivery?: any;
+  }> {
+    const { bookingId, date, time, adminNotes, expectedScheduleVersion, sendEmails = true } = params;
+    if (!validateUUID(bookingId)) {
+      return { success: false, error: 'Invalid booking ID', code: 'INVALID_BOOKING_ID' };
+    }
+    if (!validateDate(date)) {
+      return { success: false, error: 'Invalid meeting date format (expected YYYY-MM-DD)', code: 'INVALID_DATE' };
+    }
+    if (!time || !validateTime(time)) {
+      return { success: false, error: 'Invalid meeting time format', code: 'INVALID_TIME' };
+    }
+
+    const { data: sessionData } = await supabase.auth.getSession();
+    const token = sessionData?.session?.access_token;
+
+    if (!token) {
+      return { success: false, error: 'Admin authentication required to schedule consultations', code: 'UNAUTHENTICATED' };
+    }
+
+    try {
+      const res = await fetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}/schedule`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          date,
+          time,
+          adminNotes,
+          expectedScheduleVersion,
+          sendEmails,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (json) return json;
+      return { success: false, error: `Server returned status ${res.status}` };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Network error saving meeting schedule' };
+    }
+  },
+
+  /**
+   * Admin Step 3 (Recovery): Safely resend scheduled email(s) if previous SMTP attempt failed.
+   */
+  async resendScheduleEmail(
+    bookingId: string,
+    options?: { consultantOnly?: boolean }
+  ): Promise<{ success: boolean; booking?: any; message?: string; error?: string; code?: string; emailDelivery?: any }> {
+    if (!validateUUID(bookingId)) {
+      return { success: false, error: 'Invalid booking ID', code: 'INVALID_BOOKING_ID' };
+    }
+
+    const { data: sessionData } = await supabase.auth.getSession();
+    const token = sessionData?.session?.access_token;
+    if (!token) {
+      return { success: false, error: 'Admin authentication required', code: 'UNAUTHENTICATED' };
+    }
+
+    try {
+      const res = await fetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}/resend-schedule-email`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ consultantOnly: Boolean(options?.consultantOnly) }),
+      });
+      const json = await res.json().catch(() => null);
+      if (json) return json;
+      return { success: false, error: `Server returned status ${res.status}` };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Network error resending schedule email' };
+    }
   },
 };

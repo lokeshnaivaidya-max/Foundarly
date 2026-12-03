@@ -22,6 +22,11 @@ import {
   hasParticipantJoinedLocal,
   FollowUpRequest,
 } from "@/utils/meetingRejoin";
+import {
+  getCanonicalBookingStatus,
+  getBookingStatusLabel,
+  hasConfirmedSchedule,
+} from "@/utils/bookingLifecycle";
 import { parseBookingDateTime } from "@/utils/timeSlots";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
@@ -35,9 +40,9 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 
 interface Booking {
-  id: string; consultant_id: string; name: string; email: string; date: string; time: string;
-  message: string | null; status: "pending" | "confirmed" | "completed" | "cancelled";
-  payment_status: "pending" | "paid" | "refunded"; session_duration: number | null;
+  id: string; consultant_id: string; name: string; email: string; date: string | null; time: string | null;
+  message: string | null; status: "pending" | "pending_approval" | "approved_awaiting_schedule" | "scheduled" | "confirmed" | "completed" | "rejected" | "cancelled";
+  payment_status: "pending" | "paid" | "refunded" | "rejected"; session_duration: number | null;
   session_price: number | null; meeting_room_id: string | null; created_at: string;
   consultants?: { name: string; title: string };
   reschedule_status?: string;
@@ -85,16 +90,23 @@ function BookingCard({ booking, index, onRetry, onCancel, onRemove, onReschedule
   const ref = useRef<HTMLDivElement>(null);
   const inView = useInView(ref, { once: true, margin: "-40px" });
 
-  const statusStyle: Record<string, string> = {
-    confirmed: "bg-primary/15 text-primary border-primary/30",
+  const canonicalStatus = getCanonicalBookingStatus(booking);
+  const statusLabel = getBookingStatusLabel(booking);
+  const hasSchedule = hasConfirmedSchedule(booking);
+
+  const canonicalStyle: Record<string, string> = {
+    pending_approval: "bg-yellow-500/15 text-yellow-600 border-yellow-500/30",
+    approved_awaiting_schedule: "bg-blue-500/15 text-blue-500 border-blue-500/30",
+    meeting_scheduled: "bg-primary/15 text-primary border-primary/30",
     completed: "bg-green-500/15 text-green-600 border-green-500/30",
-    pending:   "bg-yellow-500/15 text-yellow-600 border-yellow-500/30",
+    rejected: "bg-destructive/15 text-destructive border-destructive/30",
     cancelled: "bg-destructive/15 text-destructive border-destructive/30",
   };
   const payStyle: Record<string, string> = {
     paid:     "bg-green-500/15 text-green-600 border-green-500/30",
     pending:  "bg-yellow-500/15 text-yellow-600 border-yellow-500/30",
     refunded: "bg-blue-500/15 text-blue-600 border-blue-500/30",
+    rejected: "bg-destructive/15 text-destructive border-destructive/30",
   };
 
   const formatDate = (d: string) => new Date(d).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
@@ -102,7 +114,6 @@ function BookingCard({ booking, index, onRetry, onCancel, onRemove, onReschedule
   const consultantObj = Array.isArray(booking?.consultants) ? (booking.consultants[0] as any) : booking?.consultants;
   const consultantName = consultantObj?.name || "Consultant";
   const consultantTitle = consultantObj?.title || "Professional Consultant";
-  const status = booking?.status || "pending";
   const paymentStatus = booking?.payment_status || "pending";
   const bookingId = booking?.id || "";
 
@@ -130,11 +141,11 @@ function BookingCard({ booking, index, onRetry, onCancel, onRemove, onReschedule
           <p className="text-sm text-muted-foreground mt-0.5">{consultantTitle}</p>
         </div>
         <div className="flex flex-col gap-1.5 items-end shrink-0 ml-4">
-          <Badge variant="outline" className={`text-xs ${statusStyle[status] || ""}`}>
-            {status ? status.charAt(0).toUpperCase() + status.slice(1) : "Pending"}
+          <Badge variant="outline" className={`text-xs ${canonicalStyle[canonicalStatus] || ""}`}>
+            {statusLabel}
           </Badge>
           <Badge variant="outline" className={`text-xs ${payStyle[paymentStatus] || ""}`}>
-            {paymentStatus === "paid" ? "Paid" : paymentStatus === "pending" ? "Payment Pending" : "Refunded"}
+            {paymentStatus === "paid" ? "Paid" : paymentStatus === "rejected" ? "Payment Rejected" : paymentStatus === "refunded" ? "Refunded" : "Payment Pending"}
           </Badge>
         </div>
       </div>
@@ -142,8 +153,8 @@ function BookingCard({ booking, index, onRetry, onCancel, onRemove, onReschedule
       {/* Details grid */}
       <div className="px-6 pb-4 grid grid-cols-2 md:grid-cols-4 gap-4">
         {[
-          { icon: Calendar, label: "Date",     value: booking?.date ? formatDate(booking.date) : "N/A" },
-          { icon: Clock,    label: "Timing",   value: booking?.time && booking.time !== 'Flexible' ? booking.time : "Flexible" },
+          { icon: Calendar, label: "Date",     value: hasSchedule && booking?.date ? formatDate(booking.date) : "Awaiting Schedule" },
+          { icon: Clock,    label: "Timing",   value: hasSchedule && booking?.time ? `${booking.time} IST` : "Admin Coordinating" },
           { icon: User,     label: "Booked by",value: booking?.name || "User" },
           { icon: CreditCard, label: "Booking ID", value: bookingId ? bookingId.slice(0, 8) + "…" : "N/A" },
         ].map(({ icon: Icon, label, value }) => (
@@ -158,6 +169,34 @@ function BookingCard({ booking, index, onRetry, onCancel, onRemove, onReschedule
           </div>
         ))}
       </div>
+
+      {/* Approved – Awaiting Schedule Notice */}
+      {canonicalStatus === "approved_awaiting_schedule" && (
+        <div className="mx-6 mb-4 p-3.5 bg-blue-500/10 border border-blue-500/30 rounded-xl flex items-start gap-2.5 text-xs">
+          <Clock className="h-4 w-4 text-blue-500 shrink-0 mt-0.5" />
+          <div className="space-y-0.5">
+            <p className="font-semibold text-blue-500">Approved – Awaiting Schedule</p>
+            <p className="text-muted-foreground leading-relaxed">
+              Your booking is approved. Our team is checking availability with {consultantName} and will call you to finalize your meeting date and time. Meeting room access unlocks 5 minutes before the confirmed session.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmed Schedule Banner */}
+      {canonicalStatus === "meeting_scheduled" && hasSchedule && (
+        <div className="mx-6 mb-4 p-3.5 bg-emerald-500/10 border border-emerald-500/30 rounded-xl flex items-start gap-2.5 text-xs">
+          <CheckCircle className="h-4 w-4 text-emerald-500 shrink-0 mt-0.5" />
+          <div className="space-y-0.5">
+            <p className="font-semibold text-emerald-500">
+              Confirmed Schedule: {formatDate(booking.date!)} at {booking.time} IST
+            </p>
+            <p className="text-muted-foreground">
+              Your private video room opens automatically 5 minutes before the scheduled start time.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Duration + Price */}
       {(booking?.session_duration || booking?.session_price) && (
@@ -316,21 +355,21 @@ function BookingCard({ booking, index, onRetry, onCancel, onRemove, onReschedule
           Booked {booking?.created_at ? new Date(booking.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "N/A"}
         </p>
         <div className="flex items-center gap-2 flex-wrap">
-          {/* Pending payment */}
-          {booking.payment_status === "pending" && booking.status === "pending" && (
+          {/* Pending admin approval */}
+          {canonicalStatus === "pending_approval" && (
             <>
               <span className="flex items-center gap-1.5 text-xs text-yellow-600 bg-yellow-500/10 border border-yellow-500/20 rounded-full px-3 py-1">
-                <AlertCircle className="h-3 w-3" /> Payment verification pending
+                <AlertCircle className="h-3 w-3" /> Pending Admin Approval
               </span>
               <Button size="sm" variant="ghost" className="text-xs text-muted-foreground hover:bg-secondary gap-1.5" onClick={() => navigate(`/upi-payment?booking=${booking.id}`)}>
                 View Payment Details
               </Button>
             </>
           )}
-          {/* Join / Rejoin / View call */}
+          {/* Join / Rejoin / View call — ONLY after meeting is manually scheduled */}
           {(() => {
             const effectiveRoomId = booking.meeting_room_id || (booking.id ? (booking.id.startsWith('foundarly-') ? booking.id : `foundarly-${booking.id}`) : null);
-            if (!effectiveRoomId || (booking.status !== "confirmed" && booking.status !== "completed")) {
+            if (!effectiveRoomId || !hasSchedule || (canonicalStatus !== "meeting_scheduled" && canonicalStatus !== "completed")) {
               return null;
             }
 
@@ -344,7 +383,7 @@ function BookingCard({ booking, index, onRetry, onCancel, onRemove, onReschedule
             );
 
             const isISTLive = Boolean(booking.date && booking.time && (() => {
-              const start = parseBookingDateTime(booking.date, booking.time);
+              const start = parseBookingDateTime(booking.date!, booking.time!);
               if (!start) return false;
               const now = Date.now();
               const durationMs = (booking.session_duration || 60) * 60 * 1000;
@@ -409,12 +448,12 @@ function BookingCard({ booking, index, onRetry, onCancel, onRemove, onReschedule
                 <>
                   <Link to={`/meeting/${effectiveRoomId}`}>
                     <Button size="sm" variant="outline" className="gap-2 text-xs">
-                      <Clock className="h-3.5 w-3.5" /> View Session
+                      <Clock className="h-3.5 w-3.5" /> Unlocks 5 min before session
                     </Button>
                   </Link>
                   {(!booking.reschedule_status || booking.reschedule_status === "none" || booking.reschedule_status === "rejected") && (
                     <Button size="sm" variant="outline" className="gap-2 text-xs" onClick={() => onReschedule(booking)}>
-                      <RefreshCw className="h-3.5 w-3.5" /> Reschedule
+                      <RefreshCw className="h-3.5 w-3.5" /> Request Reschedule
                     </Button>
                   )}
                 </>
@@ -915,15 +954,15 @@ export default function MyBookingsPage() {
                     </Button>
                   </div>
                   <div className="p-4 rounded-xl bg-secondary/40 border border-border/80">
-                    <span className="font-semibold text-primary block mb-1">2. Select Slot &amp; Plan</span>
+                    <span className="font-semibold text-primary block mb-1">2. Choose Consultant &amp; Plan</span>
                     <p className="text-muted-foreground leading-relaxed">
-                      Choose 30 or 60 minute consultations matching your schedule and requirements.
+                      Pick your 30 or 60 minute session and submit payment. Admin reviews and coordinates your final meeting time personally.
                     </p>
                   </div>
                   <div className="p-4 rounded-xl bg-secondary/40 border border-border/80">
-                    <span className="font-semibold text-primary block mb-1">3. Scan &amp; Video Call</span>
+                    <span className="font-semibold text-primary block mb-1">3. Confirmed Schedule &amp; Call</span>
                     <p className="text-muted-foreground leading-relaxed">
-                      Transfer via official UPI QR code, get verified, and join via secure video room with 7-day rejoin access.
+                      Once scheduled, your confirmed date and time appear here and the private video room unlocks 5 minutes before start.
                     </p>
                   </div>
                 </div>
@@ -1164,7 +1203,7 @@ export default function MyBookingsPage() {
               <div className="p-3 bg-secondary/50 border border-border/60 rounded-xl text-xs space-y-1">
                 <p>
                   <span className="text-muted-foreground font-medium">Original Session:</span>{" "}
-                  {new Date(selectedFollowUpBooking.date).toLocaleDateString()} at {selectedFollowUpBooking.time}
+                  {selectedFollowUpBooking.date ? `${new Date(selectedFollowUpBooking.date).toLocaleDateString()} at ${selectedFollowUpBooking.time || 'TBD'}` : 'Schedule TBD'}
                 </p>
                 <p>
                   <span className="text-muted-foreground font-medium">Meeting Room:</span>{" "}

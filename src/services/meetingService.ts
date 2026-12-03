@@ -7,6 +7,7 @@ import {
   parseSessionTimes,
   FollowUpRequest,
   hasParticipantJoinedLocal,
+  hasValidBookingSchedule,
 } from '@/utils/meetingRejoin';
 
 export interface MeetingAccessResponse {
@@ -298,15 +299,59 @@ export const meetingService = {
         booking.user_id = currentUser.id;
       }
 
+      const normalizedBookingStatus = (booking.status || '').toLowerCase().trim();
       const eligibility = calculateRejoinEligibility(booking, new Date());
-        const hasJoined = hasParticipantJoinedLocal(
-          booking.id,
-          currentUser.id,
-          currentUser.email,
-          authCheck.role
-        );
 
-        const sessionTimes = parseSessionTimes(booking);
+      if (
+        normalizedBookingStatus === 'pending' ||
+        normalizedBookingStatus === 'pending_approval'
+      ) {
+        return {
+          success: false,
+          authorized: true,
+          canJoin: false,
+          isRejoin: false,
+          sessionStatus: 'expired',
+          error:
+            'Your booking is still pending admin verification and approval. Please wait for confirmation.',
+          code: 'BOOKING_PENDING',
+          role: authCheck.role,
+          booking: {
+            ...booking,
+            consultants: consultantObj,
+          },
+        };
+      }
+
+      if (
+        normalizedBookingStatus === 'approved_awaiting_schedule' ||
+        !hasValidBookingSchedule(booking)
+      ) {
+        return {
+          success: false,
+          authorized: true,
+          canJoin: false,
+          isRejoin: false,
+          sessionStatus: 'expired',
+          error:
+            'This booking has been approved and is awaiting manual schedule confirmation. Our team will confirm the date and time with you before the meeting room unlocks.',
+          code: 'AWAITING_SCHEDULE',
+          role: authCheck.role,
+          booking: {
+            ...booking,
+            consultants: consultantObj,
+          },
+        };
+      }
+
+      const hasJoined = hasParticipantJoinedLocal(
+        booking.id,
+        currentUser.id,
+        currentUser.email,
+        authCheck.role
+      );
+
+      const sessionTimes = parseSessionTimes(booking);
 
         return {
           success: true,

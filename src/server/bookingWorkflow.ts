@@ -341,8 +341,10 @@ export async function scheduleBookingWorkflow(
     date: string;
     time: string;
     adminNotes?: string;
+    notes?: string;
     expectedScheduleVersion?: number;
     sendClientEmail?: boolean;
+    sendEmails?: boolean;
   }
 ): Promise<WorkflowActionResponse> {
   const {
@@ -351,9 +353,13 @@ export async function scheduleBookingWorkflow(
     date,
     time,
     adminNotes,
+    notes,
     expectedScheduleVersion,
-    sendClientEmail = true,
+    sendClientEmail,
+    sendEmails,
   } = params;
+  const effectiveAdminNotes = adminNotes ?? notes;
+  const shouldSendClientEmail = sendClientEmail !== undefined ? sendClientEmail : (sendEmails ?? true);
 
   if (!validateUUID(bookingId)) {
     return {
@@ -503,9 +509,11 @@ export async function scheduleBookingWorkflow(
   const nowIso = now.toISOString();
   const nextVersion = currentVersion + 1;
   const meetingRoomId = booking.meeting_room_id || `foundarly-${booking.id}`;
-  const cleanNotes = adminNotes ? sanitizeString(adminNotes) : booking.admin_schedule_notes || null;
+  const cleanNotes = effectiveAdminNotes
+    ? sanitizeString(effectiveAdminNotes)
+    : booking.admin_schedule_notes || null;
 
-  const updatedBooking = await deps.updateBooking(bookingId, {
+  const scheduleUpdateFields: Record<string, any> = {
     status: 'scheduled',
     date: cleanDate,
     time: normalizedTime,
@@ -515,7 +523,12 @@ export async function scheduleBookingWorkflow(
     schedule_version: nextVersion,
     admin_schedule_notes: cleanNotes,
     updated_at: nowIso,
-  });
+  };
+  if (isReschedule) {
+    scheduleUpdateFields.client_notified_at = null;
+  }
+
+  const updatedBooking = await deps.updateBooking(bookingId, scheduleUpdateFields);
 
   // Safe email dispatch (failures are captured cleanly without rolling back saved schedule)
   const consultant = getConsultantInfo(updatedBooking?.consultants ? updatedBooking : booking);
@@ -549,7 +562,7 @@ export async function scheduleBookingWorkflow(
   let clientSent = false;
   let clientMessageId: string | null = null;
   let clientError: string | undefined;
-  let clientSkipped = !sendClientEmail;
+  let clientSkipped = !shouldSendClientEmail;
 
   const notifiedVersion = Number(booking.consultant_notified_version || 0);
   const shouldSendConsultant = Boolean(
@@ -560,7 +573,7 @@ export async function scheduleBookingWorkflow(
 
   if (!emailConfigured) {
     consultantError = 'SMTP email service is not configured on the server; schedule was saved safely.';
-    if (sendClientEmail) {
+    if (shouldSendClientEmail) {
       clientError = consultantError;
     }
   } else {
@@ -592,7 +605,7 @@ export async function scheduleBookingWorkflow(
       consultantError = 'Consultant email address is missing on consultant profile.';
     }
 
-    if (sendClientEmail && emailPayload.userEmail && emailPayload.userEmail.includes('@')) {
+    if (shouldSendClientEmail && emailPayload.userEmail && emailPayload.userEmail.includes('@')) {
       try {
         const clientSubject = isReschedule
           ? `Consultation Rescheduled: ${consultant.name} on ${cleanDate} at ${normalizedTime} | Foundarly`
@@ -615,7 +628,7 @@ export async function scheduleBookingWorkflow(
       } catch (err: any) {
         clientError = err?.message || 'Unexpected SMTP error sending client email';
       }
-    } else if (sendClientEmail) {
+    } else if (shouldSendClientEmail) {
       clientSkipped = true;
     }
   }
@@ -660,9 +673,13 @@ export async function resendScheduleEmailWorkflow(
     bookingId: string;
     force?: boolean;
     includeClient?: boolean;
+    consultantOnly?: boolean;
   }
 ): Promise<WorkflowActionResponse> {
-  const { bookingId, force = false, includeClient = false } = params;
+  const { bookingId, force = false, includeClient, consultantOnly } = params;
+  const shouldIncludeClient = consultantOnly !== undefined
+    ? !consultantOnly
+    : Boolean(includeClient);
 
   if (!validateUUID(bookingId)) {
     return {
@@ -693,17 +710,35 @@ export async function resendScheduleEmailWorkflow(
 
   const currentVersion = Number(booking.schedule_version || 1);
   const notifiedVersion = Number(booking.consultant_notified_version || 0);
-  if (!force && notifiedVersion >= currentVersion && currentVersion > 0) {
+  const consultantAlreadyNotified = notifiedVersion >= currentVersion && currentVersion > 0;
+
+  const clientNotifiedMs = booking.client_notified_at ? new Date(booking.client_notified_at).getTime() : 0;
+  const scheduledMs = booking.scheduled_at ? new Date(booking.scheduled_at).getTime() : 0;
+  const clientAlreadyNotified = Boolean(
+    booking.client_notified_at &&
+    Number.isFinite(clientNotifiedMs) &&
+    clientNotifiedMs > 0 &&
+    (!scheduledMs || !Number.isFinite(scheduledMs) || clientNotifiedMs >= scheduledMs)
+  );
+
+  const shouldSendConsultant = force || !consultantAlreadyNotified;
+  const clientEmailClean = (booking.email || '').trim().toLowerCase();
+  const hasValidClientEmail = Boolean(clientEmailClean && clientEmailClean.includes('@'));
+  const shouldSendClient = Boolean(shouldIncludeClient && hasValidClientEmail && (force || !clientAlreadyNotified));
+
+  if (!shouldSendConsultant && !shouldSendClient) {
     return {
       statusCode: 200,
       body: {
         success: true,
         idempotent: true,
-        message: 'Consultant schedule email was already delivered for the current schedule.',
+        message: shouldIncludeClient
+          ? 'Schedule notifications were already delivered for the current schedule.'
+          : 'Consultant schedule email was already delivered for the current schedule.',
         booking,
         emailDelivery: {
           configured: deps.isEmailConfigured(),
-          consultantSent: true,
+          consultantSent: false,
           consultantSkipped: true,
           clientSent: false,
           clientSkipped: true,
@@ -724,15 +759,17 @@ export async function resendScheduleEmailWorkflow(
   }
 
   const consultant = getConsultantInfo(booking);
-  if (!consultant.email || !consultant.email.includes('@')) {
-    return {
-      statusCode: 400,
-      body: {
-        success: false,
-        error: 'Consultant email address is missing on consultant profile.',
-        code: 'MISSING_CONSULTANT_EMAIL',
-      },
-    };
+  if (shouldSendConsultant && (!consultant.email || !consultant.email.includes('@'))) {
+    if (!shouldSendClient) {
+      return {
+        statusCode: 400,
+        body: {
+          success: false,
+          error: 'Consultant email address is missing on consultant profile.',
+          code: 'MISSING_CONSULTANT_EMAIL',
+        },
+      };
+    }
   }
 
   const meetingRoomId = booking.meeting_room_id || `foundarly-${booking.id}`;
@@ -743,7 +780,7 @@ export async function resendScheduleEmailWorkflow(
   const emailPayload: EmailBookingData = {
     bookingId: booking.id,
     userName: booking.name || 'Client',
-    userEmail: (booking.email || '').trim().toLowerCase(),
+    userEmail: clientEmailClean,
     clientPhone,
     consultantName: consultant.name,
     consultantEmail: consultant.email,
@@ -757,64 +794,104 @@ export async function resendScheduleEmailWorkflow(
     isReschedule: currentVersion > 1,
   };
 
-  const consRes = await deps.sendEmail({
-    to: consultant.email,
-    subject: `Confirmed Consultation Scheduled: ${emailPayload.userName} (${booking.date} at ${booking.time}) | Foundarly`,
-    html: generateConsultantEmailHTML(emailPayload),
-    text: generateConsultantEmailText(emailPayload),
-  });
-
   let consultantSent = false;
+  const consultantSkipped = !shouldSendConsultant;
   let consultantError: string | undefined;
   let consultantMessageId: string | null = null;
 
-  if (consRes.success) {
-    consultantSent = true;
-    consultantMessageId = consRes.messageId || null;
-    await deps.updateBooking(bookingId, {
-      consultant_notified_at: nowIso,
-      consultant_notified_version: currentVersion,
-    });
-  } else {
-    consultantError = consRes.error || 'Failed to send consultant email';
-  }
-
-  let clientSent = false;
-  let clientError: string | undefined;
-  let clientMessageId: string | null = null;
-
-  if (includeClient && emailPayload.userEmail && emailPayload.userEmail.includes('@')) {
-    const clientRes = await deps.sendEmail({
-      to: emailPayload.userEmail,
-      subject: `Booking Confirmation – Your Foundarly Consultation with ${consultant.name} Is Scheduled`,
-      html: generateUserEmailHTML(emailPayload),
-      text: generateUserEmailText(emailPayload),
-    });
-    if (clientRes.success) {
-      clientSent = true;
-      clientMessageId = clientRes.messageId || null;
-      await deps.updateBooking(bookingId, { client_notified_at: nowIso });
+  if (shouldSendConsultant) {
+    if (!consultant.email || !consultant.email.includes('@')) {
+      consultantError = 'Consultant email address is missing on consultant profile.';
     } else {
-      clientError = clientRes.error || 'Failed to send client email';
+      try {
+        const consRes = await deps.sendEmail({
+          to: consultant.email,
+          subject: `${currentVersion > 1 ? 'Consultation Rescheduled' : 'Confirmed Consultation Scheduled'}: ${emailPayload.userName} (${booking.date} at ${booking.time}) | Foundarly`,
+          html: generateConsultantEmailHTML(emailPayload),
+          text: generateConsultantEmailText(emailPayload),
+        });
+        if (consRes.success) {
+          consultantSent = true;
+          consultantMessageId = consRes.messageId || null;
+          await deps.updateBooking(bookingId, {
+            consultant_notified_at: nowIso,
+            consultant_notified_version: currentVersion,
+          });
+        } else {
+          consultantError = consRes.error || 'Failed to send consultant email';
+        }
+      } catch (err: any) {
+        consultantError = err?.message || 'Unexpected SMTP error sending consultant email';
+      }
     }
   }
 
+  let clientSent = false;
+  const clientSkipped = !shouldSendClient;
+  let clientError: string | undefined;
+  let clientMessageId: string | null = null;
+
+  if (shouldSendClient) {
+    try {
+      const clientRes = await deps.sendEmail({
+        to: clientEmailClean,
+        subject: `${currentVersion > 1 ? 'Consultation Rescheduled' : 'Booking Confirmation – Your Foundarly Consultation'} with ${consultant.name}${currentVersion > 1 ? ` on ${booking.date} at ${booking.time}` : ' Is Scheduled'}`,
+        html: generateUserEmailHTML(emailPayload),
+        text: generateUserEmailText(emailPayload),
+      });
+      if (clientRes.success) {
+        clientSent = true;
+        clientMessageId = clientRes.messageId || null;
+        await deps.updateBooking(bookingId, { client_notified_at: nowIso });
+      } else {
+        clientError = clientRes.error || 'Failed to send client email';
+      }
+    } catch (err: any) {
+      clientError = err?.message || 'Unexpected SMTP error sending client email';
+    }
+  }
+
+  const refreshedBooking = await deps.getBookingById(bookingId);
+  const anySent = consultantSent || clientSent;
+  const combinedErrors = [
+    consultantError ? `Consultant: ${consultantError}` : null,
+    clientError ? `Client: ${clientError}` : null,
+  ].filter(Boolean);
+
+  let message = 'Schedule notification emails dispatched successfully.';
+  if (consultantSent && clientSent) {
+    message = 'Schedule emails sent to both consultant and client.';
+  } else if (consultantSent && !shouldSendClient) {
+    message = clientError
+      ? `Consultant email sent; client email failed: ${clientError}`
+      : 'Consultant schedule email dispatched successfully.';
+  } else if (clientSent && !shouldSendConsultant) {
+    message = consultantError
+      ? `Client email sent; consultant email failed: ${consultantError}`
+      : 'Client schedule email dispatched successfully.';
+  } else if (consultantSent && clientError) {
+    message = `Consultant email sent, but client email failed: ${clientError}`;
+  } else if (clientSent && consultantError) {
+    message = `Client email sent, but consultant email failed: ${consultantError}`;
+  } else if (combinedErrors.length > 0) {
+    message = combinedErrors.join(' | ');
+  }
+
   return {
-    statusCode: consultantSent ? 200 : 502,
+    statusCode: anySent ? 200 : 502,
     body: {
-      success: consultantSent,
-      message: consultantSent
-        ? 'Consultant schedule email dispatched successfully.'
-        : (consultantError || 'Failed to send consultant email.'),
-      error: consultantSent ? undefined : consultantError,
-      booking,
+      success: anySent,
+      message,
+      error: anySent ? undefined : (combinedErrors.join(' | ') || 'Failed to send schedule email.'),
+      booking: refreshedBooking || booking,
       emailDelivery: {
         configured: true,
         consultantSent,
+        consultantSkipped,
         consultantMessageId,
         consultantError,
         clientSent,
-        clientSkipped: !includeClient,
+        clientSkipped,
         clientMessageId,
         clientError,
       },

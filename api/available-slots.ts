@@ -107,7 +107,7 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
 
         if (status === 'cancelled' || status === 'rejected') return false;
         if (paymentStatus === 'failed' || paymentStatus === 'rejected' || paymentStatus === 'refunded') return false;
-        if (status === 'confirmed' || status === 'completed') return true;
+        if (status === 'scheduled' || status === 'confirmed' || status === 'completed') return true;
         if (status === 'pending' || paymentStatus === 'pending') {
           const createdAtMs = b.created_at ? new Date(b.created_at).getTime() : 0;
           return (nowMs - createdAtMs) < PENDING_EXPIRY_MS;

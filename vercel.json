@@ -85,6 +85,30 @@
   ],
   "rewrites": [
     {
+      "source": "/api/admin/bookings",
+      "destination": "/api/admin/bookings"
+    },
+    {
+      "source": "/api/admin/bookings/:id/:action",
+      "destination": "/api/admin/bookings?id=:id&action=:action"
+    },
+    {
+      "source": "/api/agora/token",
+      "destination": "/api/meeting/agora-token"
+    },
+    {
+      "source": "/api/verify-smtp",
+      "destination": "/api/health?action=verify-smtp"
+    },
+    {
+      "source": "/api/send-test-email",
+      "destination": "/api/health?action=send-test-email"
+    },
+    {
+      "source": "/api/consultants/:id/available-slots",
+      "destination": "/api/available-slots?id=:id"
+    },
+    {
       "source": "/api/:match*",
       "destination": "/api/:match*"
     },

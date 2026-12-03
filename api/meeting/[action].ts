@@ -2,6 +2,7 @@ import validateAccessHandler from '../../src/server/meeting/validate-access.js';
 import recordJoinHandler from '../../src/server/meeting/record-join.js';
 import notifyWaitingHandler from '../../src/server/meeting/notify-waiting.js';
 import notesHandler from '../../src/server/meeting/notes.js';
+import agoraTokenHandler from '../../src/server/meeting/agora-token.js';
 
 /**
  * Consolidated meeting API router (Vercel Hobby 12-function limit).
@@ -11,6 +12,7 @@ import notesHandler from '../../src/server/meeting/notes.js';
  *   POST /api/meeting/record-join      -> recordJoinHandler
  *   POST /api/meeting/notify-waiting   -> notifyWaitingHandler
  *   POST /api/meeting/notes            -> notesHandler
+ *   POST /api/meeting/agora-token      -> agoraTokenHandler (and rewrite from /api/agora/token)
  *
  * Vercel maps the dynamic [action] segment onto req.query.action. Every action
  * keeps its own method validation, CORS, rate limiting, authentication,
@@ -48,10 +50,12 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
       return notifyWaitingHandler(req, res);
     case 'notes':
       return notesHandler(req, res);
+    case 'agora-token':
+      return agoraTokenHandler(req, res);
     default:
       return res.status(404).json({
         success: false,
-        error: 'Unknown meeting API action. Supported actions: validate-access, record-join, notify-waiting, notes.',
+        error: 'Unknown meeting API action. Supported actions: validate-access, record-join, notify-waiting, notes, agora-token.',
       });
   }
 }

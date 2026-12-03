@@ -5,7 +5,7 @@ import {
   extractClientIp,
   setSupabaseClientForTesting,
 } from '../server/rateLimiter';
-import verifySmtpHandler from '../../api/verify-smtp';
+import { handleVerifySmtp as verifySmtpHandler } from '../server/diagnostics';
 
 describe('Serverless Rate Limiter', () => {
   afterEach(() => {

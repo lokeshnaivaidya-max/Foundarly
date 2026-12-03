@@ -108,110 +108,23 @@ export const bookingsService = {
       | 'cancelled'
       | string
   ) {
-    console.log(`[BookingsService.getAll] Fetching bookings with filter: ${statusFilter || 'all'}...`);
-    let rawBookings: any[] = [];
-
-    // 1. Try authoritative server admin API endpoint first
-    try {
-      const session = (await supabase.auth.getSession()).data.session;
-      if (session?.access_token) {
-        const queryParam = statusFilter && statusFilter !== 'all' ? `?status=${encodeURIComponent(statusFilter)}` : '';
-        const res = await fetch(`/api/admin/bookings${queryParam}`, {
-          headers: {
-            Authorization: `Bearer ${session.access_token}`,
-          },
-        });
-        if (res.ok) {
-          const json = await res.json().catch(() => null);
-          if (json?.success && Array.isArray(json?.bookings)) {
-            return json.bookings;
-          }
-        }
-      }
-    } catch (apiErr) {
-      console.warn('[BookingsService.getAll] Admin bookings API notice, attempting direct query:', apiErr);
+    const { data: sessionData } = await supabase.auth.getSession();
+    const token = sessionData?.session?.access_token;
+    if (!token) {
+      throw new Error('Admin authentication required to view bookings.');
     }
 
-    const applyStatusFilter = (q: any) => {
-      if (!statusFilter || statusFilter === 'all') return q;
-      const sf = statusFilter.toLowerCase().trim();
-      if (sf === 'pending' || sf === 'pending_approval') {
-        return q.in('status', ['pending', 'pending_approval']).neq('payment_status', 'rejected');
-      }
-      if (sf === 'approved_awaiting_schedule') {
-        return q.eq('status', 'approved_awaiting_schedule').neq('payment_status', 'rejected');
-      }
-      if (sf === 'scheduled' || sf === 'meeting_scheduled') {
-        return q.in('status', ['scheduled', 'confirmed']).neq('payment_status', 'rejected');
-      }
-      if (sf === 'confirmed') {
-        return q.in('status', ['approved_awaiting_schedule', 'scheduled', 'confirmed', 'completed']).neq('payment_status', 'rejected');
-      }
-      if (sf === 'completed') {
-        return q.eq('status', 'completed');
-      }
-      if (sf === 'cancelled') {
-        return q.eq('status', 'cancelled');
-      }
-      if (sf === 'rejected') {
-        return q.or('status.in.(rejected,cancelled),payment_status.eq.rejected');
-      }
-      return q;
-    };
-
-    // 2. Direct Supabase query fallback
-    try {
-      let query = supabase
-        .from('bookings')
-        .select(`
-          *,
-          consultants (
-            name,
-            title,
-            email
-          )
-        `, { count: 'exact' });
-
-      query = applyStatusFilter(query);
-      const response = await query.order('created_at', { ascending: false });
-
-      if (response.error) {
-        console.warn('[BookingsService.getAll] Joined query failed, attempting flat select fallback:', response.error);
-        let fallbackQuery = supabase
-          .from('bookings')
-          .select('*');
-
-        fallbackQuery = applyStatusFilter(fallbackQuery);
-        const fallbackResponse = await fallbackQuery.order('created_at', { ascending: false });
-
-        if (fallbackResponse.error) {
-          console.warn('[BookingsService.getAll] Flat select fallback notice:', fallbackResponse.error);
-          return [];
-        }
-        rawBookings = fallbackResponse.data || [];
-      } else {
-        rawBookings = response.data || [];
-      }
-    } catch (err) {
-      console.warn('[BookingsService.getAll] Exception querying bookings:', err);
-      return [];
-    }
-
-    console.log('[BookingsService.getAll] Fetched bookings count:', rawBookings.length);
-
-    // Normalize consultant objects (handling both single object and array return formats from PostgREST)
-    return rawBookings.map((b: any) => {
-      let consultantObj = b.consultants;
-      if (Array.isArray(consultantObj)) {
-        consultantObj = consultantObj[0] || null;
-      }
-      return {
-        ...b,
-        status: (b.status || 'pending').toLowerCase().trim(),
-        payment_status: (b.payment_status || 'pending').toLowerCase().trim(),
-        consultants: consultantObj,
-      };
+    const queryParam = statusFilter && statusFilter !== 'all' ? `?status=${encodeURIComponent(statusFilter)}` : '';
+    const res = await fetch(`/api/admin/bookings${queryParam}`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
     });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.success || !Array.isArray(json?.bookings)) {
+      throw new Error(json?.error || `Failed to load admin bookings (status ${res.status})`);
+    }
+    return json.bookings;
   },
 
   async getById(id: string) {
@@ -678,6 +591,7 @@ export const bookingsService = {
   /**
    * Admin Step 1: Approve booking & verify payment -> Approved – Awaiting Schedule.
    * Never activates the meeting room or sends scheduled confirmation emails yet.
+   * Strictly requires server admin API authorization; never silently falls back to direct DB updates.
    */
   async approveBooking(
     bookingId: string,
@@ -690,51 +604,38 @@ export const bookingsService = {
     const { data: sessionData } = await supabase.auth.getSession();
     const token = sessionData?.session?.access_token;
 
-    if (token && typeof fetch === 'function') {
-      try {
-        const res = await fetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}/approve`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ adminNotes }),
-        });
-        const json = await res.json().catch(() => null);
-        if (json) return json;
-        if (!res.ok) {
-          return { success: false, error: `Server returned status ${res.status}` };
-        }
-      } catch {
-        // Fall through to Supabase fallback if local API unreachable
-      }
+    if (!token) {
+      return { success: false, error: 'Admin authentication required to approve bookings', code: 'UNAUTHENTICATED' };
     }
 
     try {
-      const updated = await this.update(bookingId, {
-        status: 'approved_awaiting_schedule' as any,
-        payment_status: 'paid',
-        meeting_room_id: null,
-        updated_at: new Date().toISOString(),
+      const res = await fetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}/approve`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ adminNotes }),
       });
-      return {
-        success: true,
-        booking: updated,
-        message: 'Booking approved and moved to Approved – Awaiting Schedule.',
-      };
+      const json = await res.json().catch(() => null);
+      if (json && typeof json === 'object') {
+        return res.ok ? json : { ...json, success: false };
+      }
+      return { success: false, error: `Server returned status ${res.status}` };
     } catch (err: any) {
-      return { success: false, error: err?.message || 'Failed to approve booking' };
+      return { success: false, error: err?.message || 'Network error approving booking' };
     }
   },
 
   /**
    * Admin Step: Reject booking & payment consistently and notify client safely.
+   * Strictly requires server admin API authorization; never silently falls back to direct DB updates.
    */
   async rejectBooking(
     bookingId: string,
     reason?: string,
     notifyClient = true
-  ): Promise<{ success: boolean; booking?: any; message?: string; error?: string; code?: string; emailDelivery?: any }> {
+  ): Promise<{ success: boolean; booking?: any; message?: string; error?: string; code?: string; idempotent?: boolean; emailDelivery?: any }> {
     if (!validateUUID(bookingId)) {
       return { success: false, error: 'Invalid booking ID', code: 'INVALID_BOOKING_ID' };
     }
@@ -742,42 +643,26 @@ export const bookingsService = {
     const { data: sessionData } = await supabase.auth.getSession();
     const token = sessionData?.session?.access_token;
 
-    if (token && typeof fetch === 'function') {
-      try {
-        const res = await fetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}/reject`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ reason, notifyClient }),
-        });
-        const json = await res.json().catch(() => null);
-        if (json) return json;
-        if (!res.ok) {
-          return { success: false, error: `Server returned status ${res.status}` };
-        }
-      } catch {
-        // Fall through to Supabase fallback
-      }
+    if (!token) {
+      return { success: false, error: 'Admin authentication required to reject bookings', code: 'UNAUTHENTICATED' };
     }
 
     try {
-      const cleanReason = reason ? sanitizeString(reason) : 'Payment verification failed or booking declined by administrator.';
-      const updated = await this.update(bookingId, {
-        status: 'rejected',
-        payment_status: 'rejected',
-        rejection_reason: cleanReason,
-        reschedule_reason: cleanReason,
-        updated_at: new Date().toISOString(),
-      } as any);
-      return {
-        success: true,
-        booking: updated,
-        message: 'Booking rejected.',
-      };
+      const res = await fetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}/reject`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ reason, notifyClient }),
+      });
+      const json = await res.json().catch(() => null);
+      if (json && typeof json === 'object') {
+        return res.ok ? json : { ...json, success: false };
+      }
+      return { success: false, error: `Server returned status ${res.status}` };
     } catch (err: any) {
-      return { success: false, error: err?.message || 'Failed to reject booking' };
+      return { success: false, error: err?.message || 'Network error rejecting booking' };
     }
   },
 
@@ -790,7 +675,9 @@ export const bookingsService = {
     date: string;
     time: string;
     adminNotes?: string;
+    notes?: string;
     expectedScheduleVersion?: number;
+    sendClientEmail?: boolean;
     sendEmails?: boolean;
   }): Promise<{
     success: boolean;
@@ -800,9 +687,31 @@ export const bookingsService = {
     code?: string;
     idempotent?: boolean;
     isReschedule?: boolean;
-    emailDelivery?: any;
+    emailDelivery?: {
+      configured?: boolean;
+      consultantSent?: boolean;
+      consultantSkipped?: boolean;
+      consultantMessageId?: string | null;
+      consultantError?: string;
+      clientSent?: boolean;
+      clientSkipped?: boolean;
+      clientMessageId?: string | null;
+      clientError?: string;
+    };
   }> {
-    const { bookingId, date, time, adminNotes, expectedScheduleVersion, sendEmails = true } = params;
+    const {
+      bookingId,
+      date,
+      time,
+      adminNotes,
+      notes,
+      expectedScheduleVersion,
+      sendClientEmail,
+      sendEmails,
+    } = params;
+    const effectiveAdminNotes = adminNotes ?? notes;
+    const shouldSendClientEmail = sendClientEmail !== undefined ? sendClientEmail : (sendEmails ?? true);
+
     if (!validateUUID(bookingId)) {
       return { success: false, error: 'Invalid booking ID', code: 'INVALID_BOOKING_ID' };
     }
@@ -830,13 +739,15 @@ export const bookingsService = {
         body: JSON.stringify({
           date,
           time,
-          adminNotes,
+          adminNotes: effectiveAdminNotes,
           expectedScheduleVersion,
-          sendEmails,
+          sendClientEmail: shouldSendClientEmail,
         }),
       });
       const json = await res.json().catch(() => null);
-      if (json) return json;
+      if (json && typeof json === 'object') {
+        return res.ok ? json : { ...json, success: false };
+      }
       return { success: false, error: `Server returned status ${res.status}` };
     } catch (err: any) {
       return { success: false, error: err?.message || 'Network error saving meeting schedule' };
@@ -848,8 +759,26 @@ export const bookingsService = {
    */
   async resendScheduleEmail(
     bookingId: string,
-    options?: { consultantOnly?: boolean }
-  ): Promise<{ success: boolean; booking?: any; message?: string; error?: string; code?: string; emailDelivery?: any }> {
+    options?: { force?: boolean; includeClient?: boolean; consultantOnly?: boolean }
+  ): Promise<{
+    success: boolean;
+    booking?: any;
+    message?: string;
+    error?: string;
+    code?: string;
+    idempotent?: boolean;
+    emailDelivery?: {
+      configured?: boolean;
+      consultantSent?: boolean;
+      consultantSkipped?: boolean;
+      consultantMessageId?: string | null;
+      consultantError?: string;
+      clientSent?: boolean;
+      clientSkipped?: boolean;
+      clientMessageId?: string | null;
+      clientError?: string;
+    };
+  }> {
     if (!validateUUID(bookingId)) {
       return { success: false, error: 'Invalid booking ID', code: 'INVALID_BOOKING_ID' };
     }
@@ -860,6 +789,11 @@ export const bookingsService = {
       return { success: false, error: 'Admin authentication required', code: 'UNAUTHENTICATED' };
     }
 
+    const resolvedIncludeClient =
+      options?.consultantOnly !== undefined
+        ? !options.consultantOnly
+        : (options?.includeClient ?? true);
+
     try {
       const res = await fetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}/resend-schedule-email`, {
         method: 'POST',
@@ -867,10 +801,16 @@ export const bookingsService = {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ consultantOnly: Boolean(options?.consultantOnly) }),
+        body: JSON.stringify({
+          force: Boolean(options?.force),
+          includeClient: resolvedIncludeClient,
+          ...(options?.consultantOnly !== undefined ? { consultantOnly: options.consultantOnly } : {}),
+        }),
       });
       const json = await res.json().catch(() => null);
-      if (json) return json;
+      if (json && typeof json === 'object') {
+        return res.ok ? json : { ...json, success: false };
+      }
       return { success: false, error: `Server returned status ${res.status}` };
     } catch (err: any) {
       return { success: false, error: err?.message || 'Network error resending schedule email' };

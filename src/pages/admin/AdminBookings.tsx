@@ -5,8 +5,7 @@ import {
   Mail, CheckCircle, X, CreditCard, FileText, XCircle,
   Clock, RefreshCw, AlertTriangle, Send, CalendarClock
 } from "lucide-react";
-import { validateUUID } from "@/utils/security";
-import { normalizeTimeSlot, getNowInIST } from "@/utils/timeSlots";
+import { normalizeTimeSlot, parseTimeString, getNowInIST } from "@/utils/timeSlots";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -26,7 +25,6 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { bookingsService } from "@/services/bookings";
-import { emailService } from "@/services/email";
 import { upiPaymentService } from "@/services/upiPayment";
 import { useCurrency } from "@/contexts/CurrencyContext";
 import { useAuth } from "@/contexts/AuthContext";
@@ -95,7 +93,7 @@ const getConsultantName = (b: any): string => {
 
 export default function AdminBookings() {
   const { formatPrice } = useCurrency();
-  const { user, isSuperAdmin } = useAuth();
+  const { isSuperAdmin } = useAuth();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [showRescheduleOnly, setShowRescheduleOnly] = useState(false);
@@ -266,7 +264,12 @@ export default function AdminBookings() {
   const openScheduleDialog = (booking: any) => {
     setBookingToSchedule(booking);
     setScheduleDate(booking.date || getNowInIST().dateStr);
-    setScheduleTime(booking.time || "");
+    const parsedTime = parseTimeString(booking.time);
+    const time24 =
+      parsedTime && parsedTime.hours < 24
+        ? `${String(parsedTime.hours).padStart(2, "0")}:${String(parsedTime.minutes).padStart(2, "0")}`
+        : "";
+    setScheduleTime(time24);
     setScheduleNotes(booking.admin_schedule_notes || "");
     setScheduleDialogOpen(true);
   };
@@ -300,8 +303,9 @@ export default function AdminBookings() {
         bookingId: bookingToSchedule.id,
         date: cleanDate,
         time: normalizedTime,
-        notes: scheduleNotes.trim() || undefined,
+        adminNotes: scheduleNotes.trim() || undefined,
         expectedScheduleVersion: bookingToSchedule.schedule_version ?? undefined,
+        sendClientEmail: true,
       });
 
       if (!res.success) {
@@ -309,21 +313,33 @@ export default function AdminBookings() {
         return;
       }
 
-      if (res.email?.consultantSent && res.email?.clientSent) {
+      const ed = res.emailDelivery;
+      const actionVerb = res.isReschedule ? "rescheduled" : "scheduled";
+
+      if (res.idempotent) {
+        toast.success(res.message || "Schedule already up to date.", { id: toastId });
+      } else if (ed?.consultantSent && ed?.clientSent) {
         toast.success(
-          `Meeting scheduled for ${cleanDate} at ${normalizedTime} IST! Consultant & client emails dispatched.`,
+          `Meeting ${actionVerb} for ${cleanDate} at ${normalizedTime} IST! Consultant & client emails dispatched.`,
           { id: toastId }
         );
-      } else if (res.email?.consultantSent || res.email?.clientSent) {
+      } else if (ed?.consultantSent && ed?.clientSkipped) {
+        toast.success(
+          `Meeting ${actionVerb} for ${cleanDate} at ${normalizedTime} IST! Consultant email dispatched.`,
+          { id: toastId }
+        );
+      } else if (ed?.consultantSent || ed?.clientSent) {
+        const deliveryDetail = ed?.consultantSent
+          ? `Consultant email sent, but client email failed: ${ed?.clientError || "Check SMTP config and click Resend."}`
+          : `Client email sent, but consultant email failed: ${ed?.consultantError || "Check SMTP config and click Resend."}`;
         toast.warning(
-          `Meeting schedule saved (${cleanDate} at ${normalizedTime} IST), but partial email notice: ${res.email?.error || "One recipient failed."}`,
+          `Meeting schedule saved (${cleanDate} at ${normalizedTime} IST). ${deliveryDetail}`,
           { id: toastId, duration: 9000 }
         );
-      } else if (res.duplicate) {
-        toast.success(res.message || "Schedule already up to date.", { id: toastId });
       } else {
+        const deliveryErr = ed?.consultantError || ed?.clientError || "Check SMTP config and resend.";
         toast.warning(
-          `Meeting schedule saved (${cleanDate} at ${normalizedTime} IST), but email delivery failed: ${res.email?.error || "Check SMTP config and resend."}`,
+          `Meeting schedule saved (${cleanDate} at ${normalizedTime} IST), but email delivery failed: ${deliveryErr}`,
           { id: toastId, duration: 9000 }
         );
       }
@@ -358,6 +374,61 @@ export default function AdminBookings() {
 
     setSaving(true);
     try {
+      // Route workflow-critical transitions through authoritative server endpoints
+      if (form.status === "approved_awaiting_schedule" && canAdminApproveBooking(selectedBooking)) {
+        const res = await bookingsService.approveBooking(selectedBooking.id);
+        if (!res.success) {
+          toast.error(res.error || "Failed to approve booking");
+          return;
+        }
+        toast.success(res.message || "Booking approved and moved to Approved – Awaiting Schedule.");
+        setDialogOpen(false);
+        await loadBookings();
+        return;
+      }
+
+      if (form.status === "rejected" && getCanonicalBookingStatus(selectedBooking) !== "rejected") {
+        const res = await bookingsService.rejectBooking(selectedBooking.id);
+        if (!res.success) {
+          toast.error(res.error || "Failed to reject booking");
+          return;
+        }
+        toast.success(res.message || "Booking rejected.");
+        setDialogOpen(false);
+        await loadBookings();
+        return;
+      }
+
+      if ((form.status === "scheduled" || form.status === "confirmed") && form.date && form.time) {
+        const cleanDate = form.date.trim();
+        const normalizedTime = normalizeTimeSlot(form.time.trim()) || form.time.trim();
+        const res = await bookingsService.scheduleBooking({
+          bookingId: selectedBooking.id,
+          date: cleanDate,
+          time: normalizedTime,
+          expectedScheduleVersion: selectedBooking.schedule_version ?? undefined,
+          sendClientEmail: true,
+        });
+        if (!res.success) {
+          toast.error(res.error || "Failed to save meeting schedule");
+          return;
+        }
+        toast.success(res.message || "Booking schedule updated successfully");
+        setDialogOpen(false);
+        await loadBookings();
+        return;
+      }
+
+      // Guard against accidentally resetting already-approved or scheduled bookings
+      const currentCanonical = getCanonicalBookingStatus(selectedBooking);
+      if (
+        form.status === "pending" &&
+        (currentCanonical === "approved_awaiting_schedule" || currentCanonical === "meeting_scheduled" || currentCanonical === "completed")
+      ) {
+        toast.error("Approved or scheduled bookings cannot be reverted to Pending Admin Approval.");
+        return;
+      }
+
       const updates: any = {
         status: form.status,
         payment_status: form.payment_status,
@@ -365,11 +436,8 @@ export default function AdminBookings() {
         time: form.time ? form.time : null,
       };
 
-      // Only generate meeting room once meeting is actually scheduled/confirmed with date & time
-      if ((form.status === "scheduled" || form.status === "confirmed") && form.date && form.time && !form.meeting_room_id) {
-        updates.meeting_room_id = `foundarly-${selectedBooking.id}`;
-      } else if (form.status === "approved_awaiting_schedule" || form.status === "pending") {
-        updates.meeting_room_id = form.meeting_room_id || null;
+      if (form.status === "approved_awaiting_schedule") {
+        updates.meeting_room_id = null;
       } else if (form.meeting_room_id) {
         updates.meeting_room_id = form.meeting_room_id;
       }
@@ -377,10 +445,10 @@ export default function AdminBookings() {
       await bookingsService.update(selectedBooking.id, updates);
       toast.success("Booking updated successfully");
       setDialogOpen(false);
-      loadBookings();
-    } catch (error) {
+      await loadBookings();
+    } catch (error: any) {
       console.error('Error updating booking:', error);
-      toast.error("Failed to update booking");
+      toast.error(error?.message || "Failed to update booking");
     } finally {
       setSaving(false);
     }
@@ -422,14 +490,30 @@ export default function AdminBookings() {
   const sendBookingEmail = async (bookingId: string) => {
     setSendingEmailId(bookingId);
     try {
-      const result = await bookingsService.resendScheduleEmail(bookingId);
-      if (result.success) {
-        toast.success("Schedule notification emails sent to consultant and client!");
-        await loadBookings();
-      } else {
+      const result = await bookingsService.resendScheduleEmail(bookingId, {
+        includeClient: true,
+        force: false,
+      });
+      if (!result.success) {
         console.warn("Email sending failed:", result.error);
         toast.error(result.error || "Failed to send schedule email. Please check email service configuration.");
+        return;
       }
+
+      const ed = result.emailDelivery;
+      if (result.idempotent) {
+        toast.info(result.message || "Schedule notifications were already delivered for the current schedule.");
+      } else if (ed?.consultantSent && ed?.clientSent) {
+        toast.success("Schedule notification emails sent to both consultant and client!");
+      } else if (ed?.consultantError || ed?.clientError) {
+        toast.warning(result.message || "Schedule email partially sent; please retry for the failed recipient.", {
+          duration: 8000,
+        });
+      } else {
+        toast.success(result.message || "Schedule notification email sent!");
+      }
+
+      await loadBookings();
     } catch (error: any) {
       console.error('Email error:', error);
       toast.error(error?.message || "Failed to send schedule email.");
@@ -443,17 +527,7 @@ export default function AdminBookings() {
     setApprovingId(booking.id);
     const toastId = toast.loading("Approving booking...");
     try {
-      // 1. Verify UPI payment if still pending
-      if (booking.upi_payment && booking.upi_payment.id && booking.upi_payment.status !== 'verified') {
-        try {
-          const validAdminId = (user?.id && validateUUID(user.id)) ? user.id : null;
-          await upiPaymentService.verifyPayment(booking.upi_payment.id, validAdminId, "Approved by administrator");
-        } catch (upiErr) {
-          console.warn("UPI payment verify warning:", upiErr);
-        }
-      }
-
-      // 2. Approve into Approved – Awaiting Schedule (NO meeting room activated & NO premature email sent)
+      // Authoritative server workflow approves booking AND syncs upi_payments atomically
       const res = await bookingsService.approveBooking(booking.id);
       if (!res.success) {
         toast.error(res.error || "Failed to approve booking", { id: toastId });
@@ -461,7 +535,9 @@ export default function AdminBookings() {
       }
 
       toast.success(
-        "Booking approved! Status is now Approved – Awaiting Schedule. Coordinate availability and save the confirmed date & time next.",
+        res.idempotent
+          ? (res.message || "Booking is already approved.")
+          : "Booking approved! Status is now Approved – Awaiting Schedule. Coordinate availability and save the confirmed date & time next.",
         { id: toastId, duration: 7000 }
       );
 
@@ -477,43 +553,32 @@ export default function AdminBookings() {
   const handleConfirmReject = async () => {
     if (!bookingToReject || isRejecting) return;
     setIsRejecting(true);
-    const toastId = toast.loading("Rejecting booking...");
+    const toastId = toast.loading("Rejecting booking & dispatching notification...");
 
     try {
-      const validAdminId = (user?.id && validateUUID(user.id)) ? user.id : null;
       const reason = rejectionReason.trim() || "Booking cancelled by administrator";
 
-      // 1. If there's an associated UPI payment record, reject it too
-      if (bookingToReject.upi_payment && bookingToReject.upi_payment.id) {
-        try {
-          await upiPaymentService.rejectPayment(bookingToReject.upi_payment.id, validAdminId, reason);
-        } catch (upiErr) {
-          console.warn("UPI payment reject error:", upiErr);
-        }
-      }
-
-      // 2. Transition booking to rejected via workflow
-      const rejectRes = await bookingsService.rejectBooking(bookingToReject.id, reason);
+      // Authoritative server workflow rejects booking, syncs upi_payments, and sends ONE client email
+      const rejectRes = await bookingsService.rejectBooking(bookingToReject.id, reason, true);
       if (!rejectRes.success) {
         toast.error(rejectRes.error || "Failed to reject booking", { id: toastId });
         return;
       }
 
       setRejectDialogOpen(false);
-      const rejectedId = bookingToReject.id;
       setBookingToReject(null);
       setRejectionReason("");
 
-      // 3. Send rejection email notification to client
-      toast.loading("Sending cancellation email to attendee...", { id: toastId });
-      const emailRes = await emailService.sendBookingRejection(rejectedId, reason);
-      if (emailRes.success) {
+      const clientEmailSent = rejectRes.emailDelivery?.clientSent;
+      if (clientEmailSent) {
         toast.success("Booking rejected and notification email delivered.", { id: toastId });
-      } else {
+      } else if (rejectRes.emailDelivery?.clientError) {
         toast.warning(
-          `Booking marked as rejected in database. Email notice: ${emailRes.error || "Email delivery failed"}`,
+          `Booking marked as rejected in database. Email notice: ${rejectRes.emailDelivery.clientError}`,
           { id: toastId, duration: 8000 }
         );
+      } else {
+        toast.success(rejectRes.message || "Booking rejected.", { id: toastId });
       }
 
       await loadBookings();
@@ -561,18 +626,7 @@ export default function AdminBookings() {
     const toastId = toast.loading("Verifying payment & approving booking...");
 
     try {
-      const validAdminId = (user?.id && validateUUID(user.id)) ? user.id : null;
-      
-      // 1. If actual UPI payment record exists, verify it
-      if (!selectedPayment.is_direct && selectedPayment.id) {
-        try {
-          await upiPaymentService.verifyPayment(selectedPayment.id, validAdminId, adminNotes || "Payment verified by administrator");
-        } catch (upiErr) {
-          console.warn("UPI payment verify error:", upiErr);
-        }
-      }
-
-      // 2. Approve booking into Approved – Awaiting Schedule (never unlock meeting room or send schedule emails yet)
+      // Authoritative server workflow approves booking AND syncs upi_payments atomically
       const approveRes = await bookingsService.approveBooking(
         targetBooking.id,
         adminNotes.trim() || undefined
@@ -1028,33 +1082,70 @@ export default function AdminBookings() {
                       </Badge>
                     </TableCell>
                     <TableCell className="text-center px-3 py-3 whitespace-nowrap">
-                      {isScheduledOrCompleted && scheduledDateReady ? (
-                        <div className="flex flex-col items-center gap-1">
-                          <Button 
-                            variant="ghost" 
-                            size="sm" 
-                            className="text-xs text-green-600 hover:text-green-700 hover:bg-green-50 h-8 w-8 p-0"
-                            onClick={() => sendBookingEmail(b.id)}
-                            disabled={sendingEmailId === b.id}
-                            title={b.consultant_notified_at ? "Resend schedule emails to consultant & client" : "Send schedule emails to consultant & client"}
-                          >
-                            {sendingEmailId === b.id ? (
-                              <span className="w-3 h-3 border-2 border-green-600/30 border-t-green-600 rounded-full animate-spin" />
+                      {isScheduledOrCompleted && scheduledDateReady ? (() => {
+                        const currentVersion = Number(b.schedule_version || 1);
+                        const consultantNotified = Boolean(
+                          b.consultant_notified_at &&
+                          (b.consultant_notified_version == null || Number(b.consultant_notified_version) >= currentVersion)
+                        );
+                        const scheduledMs = b.scheduled_at ? new Date(b.scheduled_at).getTime() : 0;
+                        const clientNotifiedMs = b.client_notified_at ? new Date(b.client_notified_at).getTime() : 0;
+                        const clientNotified = Boolean(
+                          b.client_notified_at &&
+                          Number.isFinite(clientNotifiedMs) &&
+                          clientNotifiedMs > 0 &&
+                          (!scheduledMs || !Number.isFinite(scheduledMs) || clientNotifiedMs >= scheduledMs)
+                        );
+                        const allNotified = consultantNotified && clientNotified;
+
+                        return (
+                          <div className="flex flex-col items-center gap-1">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className={`text-xs h-8 w-8 p-0 ${
+                                allNotified
+                                  ? "text-green-600 hover:text-green-700 hover:bg-green-50"
+                                  : "text-amber-600 hover:text-amber-700 hover:bg-amber-50"
+                              }`}
+                              onClick={() => sendBookingEmail(b.id)}
+                              disabled={sendingEmailId === b.id}
+                              title={
+                                allNotified
+                                  ? "Both consultant and client notified for this schedule"
+                                  : "Retry missing schedule notification email"
+                              }
+                            >
+                              {sendingEmailId === b.id ? (
+                                <span className="w-3 h-3 border-2 border-green-600/30 border-t-green-600 rounded-full animate-spin" />
+                              ) : (
+                                <Mail className="h-4 w-4" />
+                              )}
+                            </Button>
+                            {allNotified ? (
+                              <span
+                                className="text-[10px] text-green-600 font-medium"
+                                title={`Consultant & client notified`}
+                              >
+                                Notified
+                              </span>
                             ) : (
-                              <Mail className="h-4 w-4" />
+                              <span
+                                className="text-[10px] text-amber-600 font-medium"
+                                title={
+                                  !consultantNotified && !clientNotified
+                                    ? "Neither party notified yet"
+                                    : !consultantNotified
+                                      ? "Consultant notification pending"
+                                      : "Client notification pending"
+                                }
+                              >
+                                {consultantNotified || clientNotified ? "Retry Partial" : "Resend"}
+                              </span>
                             )}
-                          </Button>
-                          {b.consultant_notified_at ? (
-                            <span className="text-[10px] text-green-600 font-medium" title={`Notified at ${new Date(b.consultant_notified_at).toLocaleString()}`}>
-                              Notified
-                            </span>
-                          ) : (
-                            <span className="text-[10px] text-amber-600 font-medium">
-                              Resend
-                            </span>
-                          )}
-                        </div>
-                      ) : (
+                          </div>
+                        );
+                      })() : (
                         <span className="text-[11px] text-muted-foreground">—</span>
                       )}
                     </TableCell>

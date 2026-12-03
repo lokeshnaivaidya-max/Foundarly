@@ -33,7 +33,6 @@ import {
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { bookingsService } from "@/services/bookings";
-import { emailService } from "@/services/email";
 
 export default function UPIVerificationPage() {
   const { user } = useAuth();
@@ -120,29 +119,27 @@ export default function UPIVerificationPage() {
     setVerifying(true);
     const toastId = toast.loading("Verifying payment and approving booking...");
     try {
-      await upiPaymentService.verifyPayment(
-        selectedPayment.id,
-        user.id,
-        adminNotes
-      );
-
-      // If linked to a booking, approve it into Approved – Awaiting Schedule (do NOT unlock meeting room or send schedule email yet)
       if (selectedPayment.booking_id) {
-        try {
-          const approveRes = await bookingsService.approveBooking(
-            selectedPayment.booking_id,
-            adminNotes.trim() || undefined
-          );
-          if (approveRes.success) {
-            toast.success("Payment verified! Booking is now Approved – Awaiting Schedule.", { id: toastId });
-          } else {
-            toast.success("Payment verified!", { id: toastId });
-          }
-        } catch (bookingErr) {
-          console.warn("[UPIVerification] Booking approval notice:", bookingErr);
-          toast.success("Payment verified successfully!", { id: toastId });
+        const approveRes = await bookingsService.approveBooking(
+          selectedPayment.booking_id,
+          adminNotes.trim() || undefined
+        );
+        if (!approveRes.success) {
+          toast.error(approveRes.error || "Failed to verify payment and approve booking", { id: toastId });
+          return;
         }
+        toast.success(
+          approveRes.idempotent
+            ? (approveRes.message || "Payment & booking are already approved.")
+            : "Payment verified! Booking is now Approved – Awaiting Schedule.",
+          { id: toastId }
+        );
       } else {
+        await upiPaymentService.verifyPayment(
+          selectedPayment.id,
+          user.id,
+          adminNotes
+        );
         toast.success("Payment verified successfully!", { id: toastId });
       }
 
@@ -167,23 +164,35 @@ export default function UPIVerificationPage() {
     setVerifying(true);
     const toastId = toast.loading("Rejecting payment...");
     try {
-      await upiPaymentService.rejectPayment(
-        selectedPayment.id,
-        user.id,
-        adminNotes
-      );
-
-      // If linked to a booking, mark booking as rejected and send rejection notification
       if (selectedPayment.booking_id) {
-        try {
-          await bookingsService.rejectBooking(selectedPayment.booking_id, adminNotes.trim());
-          await emailService.sendBookingRejection(selectedPayment.booking_id, adminNotes.trim());
-        } catch (bErr) {
-          console.warn("[UPIVerification] Booking rejection update notice:", bErr);
+        const rejectRes = await bookingsService.rejectBooking(
+          selectedPayment.booking_id,
+          adminNotes.trim(),
+          true
+        );
+        if (!rejectRes.success) {
+          toast.error(rejectRes.error || "Failed to reject payment & booking", { id: toastId });
+          return;
         }
+        if (rejectRes.emailDelivery?.clientSent) {
+          toast.success("Payment marked rejected and customer notified.", { id: toastId });
+        } else if (rejectRes.emailDelivery?.clientError) {
+          toast.warning(
+            `Payment rejected, but client email failed: ${rejectRes.emailDelivery.clientError}`,
+            { id: toastId }
+          );
+        } else {
+          toast.success(rejectRes.message || "Payment marked rejected.", { id: toastId });
+        }
+      } else {
+        await upiPaymentService.rejectPayment(
+          selectedPayment.id,
+          user.id,
+          adminNotes
+        );
+        toast.success("Payment marked rejected.", { id: toastId });
       }
 
-      toast.success("Payment marked rejected and customer notified.", { id: toastId });
       setShowDetailsModal(false);
       loadPayments();
       loadStats();

@@ -410,6 +410,17 @@ export default function BookingPage() {
                   )}
                 </div>
 
+                {/* Compact Scheduling Info Notification */}
+                <div
+                  data-testid="booking-schedule-notice"
+                  className="flex items-start sm:items-center gap-2.5 rounded-lg border border-primary/20 bg-primary/5 px-3.5 py-2.5 text-xs text-muted-foreground"
+                >
+                  <CalendarClock className="h-4 w-4 text-primary shrink-0 mt-0.5 sm:mt-0" />
+                  <p className="leading-snug text-foreground/90">
+                    No date or time needed now. Our team will coordinate your session after payment approval.
+                  </p>
+                </div>
+
                 {/* Session Duration */}
                 {selectedConsultant && (
                   <motion.div className="bg-secondary/40 border border-border rounded-xl p-4"
@@ -453,21 +464,6 @@ export default function BookingPage() {
                   </motion.div>
                 )}
 
-                {/* Manual Scheduling Workflow Info */}
-                <div className="bg-primary/5 border border-primary/20 rounded-xl p-4 space-y-2.5">
-                  <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                    <CalendarClock className="h-4 w-4 text-primary shrink-0" />
-                    <span>No Date or Time Needed Now</span>
-                  </div>
-                  <p className="text-xs text-muted-foreground leading-relaxed">
-                    You only need to choose your consultant and session duration today. After you complete payment:
-                  </p>
-                  <ul className="text-xs text-muted-foreground space-y-1.5 pl-4 list-disc">
-                    <li>Your booking enters <span className="text-foreground font-medium">Pending Admin Approval</span> while your payment is verified.</li>
-                    <li>Once approved, our team checks your consultant&apos;s availability and <span className="text-foreground font-medium">calls you personally</span> to agree on a convenient date and time.</li>
-                    <li>Your confirmed schedule appears in <span className="text-foreground font-medium">My Bookings</span>, and the private meeting room unlocks 5 minutes before the session.</li>
-                  </ul>
-                </div>
 
                 {/* Message */}
                 <div className="space-y-2">

@@ -25,8 +25,8 @@ export function PageLoader({ text = "Loading..." }: { text?: string }) {
 
       {text && (
         <motion.p
-          className="text-[11px] uppercase tracking-[0.2em] font-medium text-muted-foreground"
-          animate={{ opacity: [0.4, 0.9, 0.4] }}
+          className="text-[11px] uppercase tracking-[0.2em] font-medium text-zinc-700 dark:text-zinc-200"
+          animate={{ opacity: [0.8, 1, 0.8] }}
           transition={{ duration: 1.5, repeat: Infinity, ease: "easeInOut" }}
         >
           {text}

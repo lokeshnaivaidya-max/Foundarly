@@ -225,10 +225,9 @@ export default function Header() {
               <Button
                 variant="ghost"
                 size="sm"
-                className="text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-secondary/60 rounded-full px-2 xl:px-2.5 2xl:px-3 h-8"
+                className="text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-secondary/60 rounded-full px-2.5 xl:px-3 h-8 whitespace-nowrap"
               >
-                <span className="hidden 2xl:inline">Become a Consultant</span>
-                <span className="inline 2xl:hidden">Apply</span>
+                Become an Expert
               </Button>
             </Link>
           )}
@@ -409,7 +408,7 @@ export default function Header() {
                         className="flex items-center gap-2 text-xs py-2 px-3 font-medium text-muted-foreground hover:text-foreground"
                       >
                         <Briefcase className="h-4 w-4" />
-                        <span>Become a Consultant</span>
+                        <span>Become an Expert</span>
                       </Link>
                     )}
 
@@ -432,7 +431,7 @@ export default function Header() {
                     </Link>
                     <Link to="/apply-consultant" className="w-full">
                       <Button variant="ghost" size="sm" className="w-full text-xs rounded-full text-primary">
-                        Become a Consultant
+                        Become an Expert
                       </Button>
                     </Link>
                   </>

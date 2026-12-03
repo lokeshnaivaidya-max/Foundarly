@@ -1,6 +1,7 @@
 import dotenv from 'dotenv';
 import { createClient } from '@supabase/supabase-js';
 import { secureLog } from '../../utils/security.js';
+import { syncEligibleCompletedBookings } from '../bookingCompletion.js';
 
 dotenv.config();
 
@@ -138,9 +139,14 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
       });
     }
 
+    const { bookings: syncedBookings } = await syncEligibleCompletedBookings(
+      hasServiceRoleKey ? supabaseAdminClient : activeDbClient,
+      bookings || []
+    );
+
     return res.status(200).json({
       success: true,
-      bookings: bookings || [],
+      bookings: syncedBookings,
     });
   } catch (err: any) {
     console.error('[Consultant Bookings Endpoint] Error:', err);

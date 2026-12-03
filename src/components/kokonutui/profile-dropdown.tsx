@@ -596,7 +596,7 @@ export default function ProfileDropdown({
         onSelect: () => navigate("/my-bookings"),
       },
       {
-        label: "Become a Consultant",
+        label: "Become an Expert",
         icon: <Briefcase className="size-3.5 text-amber-500" />,
         onSelect: () => navigate("/apply-consultant"),
       },

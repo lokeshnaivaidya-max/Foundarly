@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { motion } from "framer-motion";
 import { useQuery } from "@tanstack/react-query";
 import { consultantsService } from "@/services/consultants";
+import { getPrimaryConsultantIndustry } from "@/utils/consultantIndustry";
 import { useCurrency } from "@/contexts/CurrencyContext";
 import { SkeletonGrid } from "@/components/PageLoader";
 import { BadgeCheck } from "lucide-react";
@@ -94,27 +95,30 @@ export default function ConsultantsSection() {
                         <span>Verified</span>
                       </div>
                     </div>
-                    <p className="text-xs text-muted-foreground mt-0.5 truncate">{c.title}</p>
+                    <p className="text-xs text-zinc-700 dark:text-zinc-300 mt-0.5 truncate">{c.title}</p>
                   </div>
                 </div>
 
-                {c.expertise && c.expertise.length > 0 && (
-                  <span className="inline-block my-2 text-xs font-semibold text-primary bg-primary/10 px-3 py-1 rounded-full border border-primary/20">
-                    {c.expertise[0]}
-                  </span>
-                )}
+                <span className="inline-block my-2 text-xs font-semibold text-amber-900 dark:text-amber-300 bg-primary/15 px-3 py-1 rounded-full border border-primary/35">
+                  {getPrimaryConsultantIndustry(c)}
+                </span>
               </div>
 
               <div className="mt-4 pt-3 border-t border-border/60">
                 <p className="font-sans text-lg font-bold text-foreground">
                   {formatPrice(c.pricing_60)}
-                  <span className="text-sm text-muted-foreground font-normal"> / session</span>
+                  <span className="text-sm text-zinc-700 dark:text-zinc-300 font-normal"> / session</span>
                 </p>
-                <p className="text-[10px] text-muted-foreground/60">*Prices may vary — rates can go up or down</p>
+                <p className="text-[10px] text-zinc-700 dark:text-zinc-300">*Prices may vary — rates can go up or down</p>
 
                 {isClientRole && (
                   <Link to={`/booking?consultant=${c.id}`} className="mt-3 block w-full relative z-10">
-                    <Button variant="outline" size="sm" className="w-full hover:bg-primary hover:text-primary-foreground hover:border-primary transition-all text-xs">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      aria-label={`Book ${c.name}`}
+                      className="w-full hover:bg-primary hover:text-primary-foreground hover:border-primary transition-all text-xs"
+                    >
                       Book Now
                     </Button>
                   </Link>

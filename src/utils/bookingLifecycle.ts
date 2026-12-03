@@ -1,14 +1,16 @@
 /**
- * Booking Lifecycle Definition & Mutually Exclusive State Guards
+ * Booking Lifecycle Definition, Mutually Exclusive State Guards & Auto-Completion Rules
  *
  * Canonical 6-State Workflow:
  * 1. 'pending_approval'           -> Pending Admin Approval (DB: 'pending' | 'pending_approval')
  * 2. 'approved_awaiting_schedule' -> Approved – Awaiting Schedule (DB: 'approved_awaiting_schedule', or paid booking without date/time)
  * 3. 'meeting_scheduled'          -> Meeting Scheduled (DB: 'scheduled', or legacy 'confirmed' with valid date/time)
- * 4. 'completed'                  -> Completed (DB: 'completed')
+ * 4. 'completed'                  -> Completed (DB: 'completed', or verified scheduled booking after session + 7-day window elapses)
  * 5. 'rejected'                   -> Rejected (DB: 'rejected', or payment_status/upi_payment.status === 'rejected')
  * 6. 'cancelled'                  -> Cancelled (DB: 'cancelled')
  */
+
+import { parseBookingDateTime, parseTimeString } from './timeSlots.js';
 
 export type BookingLifecycleState = 'pending' | 'confirmed' | 'rejected';
 
@@ -20,6 +22,8 @@ export type CanonicalBookingStatus =
   | 'rejected'
   | 'cancelled';
 
+export const POST_SESSION_COMPLETION_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
 export const CANONICAL_STATUS_LABELS: Record<CanonicalBookingStatus, string> = {
   pending_approval: 'Pending Admin Approval',
   approved_awaiting_schedule: 'Approved – Awaiting Schedule',
@@ -28,6 +32,14 @@ export const CANONICAL_STATUS_LABELS: Record<CanonicalBookingStatus, string> = {
   rejected: 'Rejected',
   cancelled: 'Cancelled',
 };
+
+export interface BookingAutoCompletionEvaluation {
+  eligible: boolean;
+  reason: string;
+  scheduledStart: Date | null;
+  sessionEnd: Date | null;
+  postSessionWindowEnd: Date | null;
+}
 
 export function hasConfirmedSchedule(b: any): boolean {
   if (!b) return false;
@@ -39,6 +51,223 @@ export function hasConfirmedSchedule(b: any): boolean {
     return false;
   }
   return true;
+}
+
+export function isBookingPaymentVerified(b: any): boolean {
+  if (!b) return false;
+  const paymentStatus = (b.payment_status || '').toLowerCase().trim();
+  const upiStatus = (b.upi_payment?.status || '').toLowerCase().trim();
+
+  if (
+    paymentStatus === 'rejected' ||
+    paymentStatus === 'failed' ||
+    paymentStatus === 'refunded' ||
+    upiStatus === 'rejected' ||
+    upiStatus === 'failed'
+  ) {
+    return false;
+  }
+
+  return paymentStatus === 'paid' || upiStatus === 'verified';
+}
+
+function parseStrictCalendarAndTime(dateStr?: string | null, timeStr?: string | null): Date | null {
+  if (!dateStr || typeof dateStr !== 'string' || !timeStr || typeof timeStr !== 'string') {
+    return null;
+  }
+
+  const cleanDate = dateStr.trim();
+  const cleanTime = timeStr.trim();
+  const lowerTime = cleanTime.toLowerCase();
+  if (!cleanDate || !cleanTime || lowerTime === 'flexible' || lowerTime === 'tbd' || lowerTime === 'not scheduled') {
+    return null;
+  }
+
+  const parsedTime = parseTimeString(cleanTime);
+  if (!parsedTime) return null;
+
+  if (!cleanDate.includes('T')) {
+    const match = cleanDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!match) return null;
+    const year = parseInt(match[1], 10);
+    const month = parseInt(match[2], 10);
+    const day = parseInt(match[3], 10);
+    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+
+    const utcCheck = new Date(Date.UTC(year, month - 1, day));
+    if (
+      utcCheck.getUTCFullYear() !== year ||
+      utcCheck.getUTCMonth() !== month - 1 ||
+      utcCheck.getUTCDate() !== day
+    ) {
+      return null;
+    }
+  } else {
+    const isoDate = new Date(cleanDate);
+    if (isNaN(isoDate.getTime())) return null;
+  }
+
+  return parseBookingDateTime(cleanDate, cleanTime);
+}
+
+/**
+ * Evaluates whether a booking should automatically transition from `scheduled`/`confirmed`
+ * to `completed`.
+ *
+ * A booking is eligible ONLY when ALL conditions hold:
+ * 1. Current DB status is `scheduled` or `confirmed` (never pending/awaiting/cancelled/rejected/completed).
+ * 2. Payment is verified (`payment_status === 'paid'` or `upi_payment?.status === 'verified'`).
+ * 3. Scheduled date and time are valid, non-empty, and non-placeholder.
+ * 4. Scheduled consultation session end time has elapsed.
+ * 5. Full 7-day post-session window has elapsed (`referenceNow > sessionEnd + 7 days`).
+ */
+export function evaluateBookingAutoCompletion(
+  b: any,
+  referenceNow: Date = new Date()
+): BookingAutoCompletionEvaluation {
+  if (!b) {
+    return {
+      eligible: false,
+      reason: 'Missing booking record',
+      scheduledStart: null,
+      sessionEnd: null,
+      postSessionWindowEnd: null,
+    };
+  }
+
+  const status = (b.status || '').toLowerCase().trim();
+  const paymentStatus = (b.payment_status || '').toLowerCase().trim();
+  const upiStatus = (b.upi_payment?.status || '').toLowerCase().trim();
+
+  if (status === 'completed') {
+    return {
+      eligible: false,
+      reason: 'Already completed',
+      scheduledStart: null,
+      sessionEnd: null,
+      postSessionWindowEnd: null,
+    };
+  }
+
+  if (
+    status === 'cancelled' ||
+    status === 'rejected' ||
+    paymentStatus === 'rejected' ||
+    upiStatus === 'rejected'
+  ) {
+    return {
+      eligible: false,
+      reason: `Excluded status (${status || paymentStatus || upiStatus})`,
+      scheduledStart: null,
+      sessionEnd: null,
+      postSessionWindowEnd: null,
+    };
+  }
+
+  if (status === 'pending' || status === 'pending_approval' || status === 'approved_awaiting_schedule') {
+    return {
+      eligible: false,
+      reason: `Booking is not scheduled (${status})`,
+      scheduledStart: null,
+      sessionEnd: null,
+      postSessionWindowEnd: null,
+    };
+  }
+
+  if (status !== 'scheduled' && status !== 'confirmed') {
+    return {
+      eligible: false,
+      reason: `Unsupported status for auto-completion (${status || 'empty'})`,
+      scheduledStart: null,
+      sessionEnd: null,
+      postSessionWindowEnd: null,
+    };
+  }
+
+  if (!isBookingPaymentVerified(b)) {
+    return {
+      eligible: false,
+      reason: `Payment is unverified (${b.payment_status || 'unknown'})`,
+      scheduledStart: null,
+      sessionEnd: null,
+      postSessionWindowEnd: null,
+    };
+  }
+
+  if (!hasConfirmedSchedule(b)) {
+    return {
+      eligible: false,
+      reason: 'Scheduled date/time is missing or flexible/TBD',
+      scheduledStart: null,
+      sessionEnd: null,
+      postSessionWindowEnd: null,
+    };
+  }
+
+  const scheduledStart = parseStrictCalendarAndTime(b.date, b.time);
+  if (!scheduledStart || isNaN(scheduledStart.getTime())) {
+    return {
+      eligible: false,
+      reason: 'Invalid scheduled date/time format',
+      scheduledStart: null,
+      sessionEnd: null,
+      postSessionWindowEnd: null,
+    };
+  }
+
+  const durationMinutes =
+    typeof b.session_duration === 'number' && b.session_duration > 0
+      ? b.session_duration
+      : 60;
+  const durationMs = durationMinutes * 60 * 1000;
+  const scheduledEnd = new Date(scheduledStart.getTime() + durationMs);
+
+  let sessionEnd = scheduledEnd;
+  if (b.meeting_ended_at) {
+    const endedAt = new Date(b.meeting_ended_at);
+    if (!isNaN(endedAt.getTime()) && endedAt.getTime() > scheduledStart.getTime()) {
+      sessionEnd = endedAt;
+    }
+  } else if (b.meeting_started_at) {
+    const startedAt = new Date(b.meeting_started_at);
+    if (!isNaN(startedAt.getTime())) {
+      const actualEnd = new Date(startedAt.getTime() + durationMs);
+      if (actualEnd.getTime() > sessionEnd.getTime()) {
+        sessionEnd = actualEnd;
+      }
+    }
+  }
+
+  const postSessionWindowEnd = new Date(sessionEnd.getTime() + POST_SESSION_COMPLETION_WINDOW_MS);
+  const nowMs = referenceNow.getTime();
+
+  if (nowMs <= sessionEnd.getTime()) {
+    return {
+      eligible: false,
+      reason: 'Scheduled session has not elapsed yet',
+      scheduledStart,
+      sessionEnd,
+      postSessionWindowEnd,
+    };
+  }
+
+  if (nowMs <= postSessionWindowEnd.getTime()) {
+    return {
+      eligible: false,
+      reason: 'Inside 7-day post-session window',
+      scheduledStart,
+      sessionEnd,
+      postSessionWindowEnd,
+    };
+  }
+
+  return {
+    eligible: true,
+    reason: 'Session time and 7-day post-session window have both elapsed',
+    scheduledStart,
+    sessionEnd,
+    postSessionWindowEnd,
+  };
 }
 
 export const isBookingRejected = (b: any): boolean => {
@@ -55,7 +284,10 @@ export const isBookingRejected = (b: any): boolean => {
   );
 };
 
-export const getCanonicalBookingStatus = (b: any): CanonicalBookingStatus => {
+export const getCanonicalBookingStatus = (
+  b: any,
+  referenceNow: Date = new Date()
+): CanonicalBookingStatus => {
   if (!b) return 'pending_approval';
 
   const status = (b.status || '').toLowerCase().trim();
@@ -75,7 +307,13 @@ export const getCanonicalBookingStatus = (b: any): CanonicalBookingStatus => {
     return 'approved_awaiting_schedule';
   }
   if (status === 'scheduled' || status === 'confirmed') {
-    return hasConfirmedSchedule(b) ? 'meeting_scheduled' : 'approved_awaiting_schedule';
+    if (!hasConfirmedSchedule(b)) {
+      return 'approved_awaiting_schedule';
+    }
+    if (evaluateBookingAutoCompletion(b, referenceNow).eligible) {
+      return 'completed';
+    }
+    return 'meeting_scheduled';
   }
   if (paymentStatus === 'paid' || upiStatus === 'verified') {
     return hasConfirmedSchedule(b) ? 'meeting_scheduled' : 'approved_awaiting_schedule';
@@ -84,20 +322,20 @@ export const getCanonicalBookingStatus = (b: any): CanonicalBookingStatus => {
   return 'pending_approval';
 };
 
-export const getBookingStatusLabel = (b: any): string => {
-  return CANONICAL_STATUS_LABELS[getCanonicalBookingStatus(b)];
+export const getBookingStatusLabel = (b: any, referenceNow: Date = new Date()): string => {
+  return CANONICAL_STATUS_LABELS[getCanonicalBookingStatus(b, referenceNow)];
 };
 
 export const isBookingAwaitingSchedule = (b: any): boolean => {
   return getCanonicalBookingStatus(b) === 'approved_awaiting_schedule';
 };
 
-export const isBookingScheduled = (b: any): boolean => {
-  return getCanonicalBookingStatus(b) === 'meeting_scheduled';
+export const isBookingScheduled = (b: any, referenceNow: Date = new Date()): boolean => {
+  return getCanonicalBookingStatus(b, referenceNow) === 'meeting_scheduled';
 };
 
-export const isBookingMeetingAccessible = (b: any): boolean => {
-  const canonical = getCanonicalBookingStatus(b);
+export const isBookingMeetingAccessible = (b: any, referenceNow: Date = new Date()): boolean => {
+  const canonical = getCanonicalBookingStatus(b, referenceNow);
   return (canonical === 'meeting_scheduled' || canonical === 'completed') && hasConfirmedSchedule(b);
 };
 
@@ -106,8 +344,8 @@ export const canAdminApproveBooking = (b: any): boolean => {
 };
 
 export const canAdminScheduleBooking = (b: any): boolean => {
-  const canonical = getCanonicalBookingStatus(b);
-  return canonical === 'approved_awaiting_schedule' || canonical === 'meeting_scheduled';
+  const canonical = getCanonicalBookingStatus(b) === 'approved_awaiting_schedule' || getCanonicalBookingStatus(b) === 'meeting_scheduled';
+  return canonical;
 };
 
 /**

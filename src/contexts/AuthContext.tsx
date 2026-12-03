@@ -277,17 +277,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       retryCount = 0,
       force = false
     ) => {
-      // Monotonic resolution ID: only the most recent resolution request may write state
-      const resolutionId = ++activeResolutionIdRef.current;
-      const correlationId = `res_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
       if (resolveInFlightRef.current && retryCount === 0 && !force) {
         return;
       }
+      if (!force && shouldSkipResolution(userId)) {
+        if (isMountedRef.current) {
+          setLoading(false);
+        }
+        return;
+      }
+      // Monotonic resolution ID: only the most recent resolution request may write state
+      const resolutionId = ++activeResolutionIdRef.current;
+      const correlationId = `res_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
       resolveInFlightRef.current = true;
       try {
-        if (!force && shouldSkipResolution(userId)) {
-          return;
-        }
         secureLog.info('[AuthContext] resolveProfile: starting authoritative role resolution', {
           correlationId,
           userId,
@@ -392,6 +395,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               setLoading(true);
             }
             await resolveProfile(currentSession.user.id, currentSession.user);
+          } else {
+            setLoading(false);
           }
         } else {
           // Non-destructive fallback: Only clear if no stored session or active user exists
@@ -404,6 +409,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 setLoading(true);
               }
               await resolveProfile(stored.user.id, stored.user);
+            } else {
+              setLoading(false);
             }
           } else if (!activeUserRef.current) {
             applyAuth(null, null);
@@ -431,11 +438,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (data?.session?.user) {
         applyAuth(data.session, data.session.user);
         setAuthError(null);
-        if (!shouldSkipResolution(data.session.user.id)) {
+        if (!shouldSkipResolution(data.session.user.id) && !resolveInFlightRef.current) {
           if (!profileResolvedRef.current) {
             setLoading(true);
           }
           await resolveProfile(data.session.user.id, data.session.user);
+        } else if (profileResolvedRef.current?.userId === data.session.user.id && inFlightFetchRef.current.size === 0) {
+          setLoading(false);
         }
       } else {
         // Check for definitive authentication revocation or expired refresh token
@@ -826,21 +835,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             .then();
         }
 
+        const definitivelyRegularClient = Boolean(
+          profileData?.role === 'client' &&
+          consultantOut?.definitivelyEmpty &&
+          !approvedApp
+        );
+
         if (!profilesLookupFailed) {
-          // If not recognized yet, but user email is verified and not an admin, check /api/consultant/me for authoritative self-linking
-          if (!isConsultantUser && userEmail && emailVerified && !isAllowlistedAdmin) {
+          // If not recognized yet (and not a definitively regular client), check /api/consultant/me for authoritative self-linking
+          if (!definitivelyRegularClient && !isConsultantUser && userEmail && emailVerified && !isAllowlistedAdmin) {
             try {
-              const sessionResult = await withDbTimeout(
-                supabase.auth.getSession(),
-                'auth session lookup for self-linking',
-                2500
-              ).catch(() => null);
-              const session = sessionResult?.data?.session ?? null;
-              if (session?.access_token) {
+              let accessToken = activeSessionRef.current?.access_token || null;
+              if (!accessToken) {
+                const sessionResult = await withDbTimeout(
+                  supabase.auth.getSession(),
+                  'auth session lookup for self-linking',
+                  1500
+                ).catch(() => null);
+                accessToken = sessionResult?.data?.session?.access_token ?? null;
+              }
+              if (accessToken) {
                 const controller = new AbortController();
-                const timeoutId = setTimeout(() => controller.abort(), 3000);
+                const timeoutId = setTimeout(() => controller.abort(), 2000);
                 const meRes = await fetch('/api/consultant/me', {
-                  headers: { Authorization: `Bearer ${session.access_token}` },
+                  headers: { Authorization: `Bearer ${accessToken}` },
                   signal: controller.signal,
                 }).catch(() => null);
                 clearTimeout(timeoutId);
@@ -853,7 +871,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                   }
                 }
               }
-            } catch (healErr) {
+            } catch {
               // Non-fatal self-heal attempt
             }
           }
@@ -921,19 +939,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             }
           }
 
-          if (!profilesLookupFailed) {
+          const needsConsultantSelfHeal = Boolean(
+            !consultantOut?.matched?.user_id ||
+            consultantOut.matched.user_id !== userId
+          );
+
+          if (!profilesLookupFailed && needsConsultantSelfHeal) {
             try {
-              const sessionResult = await withDbTimeout(
-                supabase.auth.getSession(),
-                'auth session lookup',
-                3000
-              ).catch(() => null);
-              const session = sessionResult?.data?.session ?? null;
-              if (session?.access_token) {
+              let accessToken = activeSessionRef.current?.access_token || null;
+              if (!accessToken) {
+                const sessionResult = await withDbTimeout(
+                  supabase.auth.getSession(),
+                  'auth session lookup',
+                  1500
+                ).catch(() => null);
+                accessToken = sessionResult?.data?.session?.access_token ?? null;
+              }
+              if (accessToken) {
                 const controller = new AbortController();
-                const timeoutId = setTimeout(() => controller.abort(), 3500);
+                const timeoutId = setTimeout(() => controller.abort(), 2500);
                 await fetch('/api/consultant/me', {
-                  headers: { Authorization: `Bearer ${session.access_token}` },
+                  headers: { Authorization: `Bearer ${accessToken}` },
                   signal: controller.signal,
                 }).catch(() => null);
                 clearTimeout(timeoutId);
@@ -998,25 +1024,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           return null;
         }
 
+        // Fire-and-forget best-effort client profile row creation when profiles row did not exist yet;
+        // UI state commits immediately below without blocking protected route rendering on DB writes.
         if (!profileData) {
-          try {
-            await withDbTimeout(
-              supabase.from('profiles').upsert({
-                id: userId,
-                full_name: fallbackName,
-                role: 'client',
-              }),
-              'client profile upsert'
-            );
-          } catch {
-            // ignore
-          }
+          void (async () => {
+            try {
+              await withDbTimeout(
+                supabase.from('profiles').upsert({
+                  id: userId,
+                  full_name: fallbackName,
+                  role: 'client',
+                }),
+                'client profile upsert'
+              );
+            } catch {
+              // ignore — client resolution already committed
+            }
+          })();
         }
 
         setCachedProfile(userId, clientProfile);
         setProfile(clientProfile);
         profileResolvedRef.current = { userId, role: 'client', resolvedAt: Date.now() };
         secureLog.info('[AuthContext] fetchProfile: resolved role=client', { correlationId, userId });
+
         return clientProfile;
       } catch (error) {
         secureLog.error('Error in fetchProfile:', { correlationId, userId, error: error instanceof Error ? error.message : String(error) });

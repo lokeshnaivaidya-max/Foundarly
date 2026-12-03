@@ -595,6 +595,7 @@ export default function MyBookingsPage() {
   };
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const loadedBookingsUserRef = useRef<string | null>(null);
   const mouseX = useMotionValue(0);
   const mouseY = useMotionValue(0);
   const rotateX = useTransform(mouseY, [-300, 300], [4, -4]);
@@ -602,26 +603,32 @@ export default function MyBookingsPage() {
 
   useEffect(() => {
     if (!authLoading && !user) {
+      loadedBookingsUserRef.current = null;
       setLoading(false);
       navigate("/login");
       return;
     }
     if (!authLoading && (isAdmin || isUserAdmin(user, profile))) {
+      loadedBookingsUserRef.current = null;
       setLoading(false);
       navigate("/admin", { replace: true });
       return;
     }
     if (!authLoading && (isConsultant || profile?.role === 'consultant' || profile?.is_consultant)) {
+      loadedBookingsUserRef.current = null;
       setLoading(false);
       navigate("/consultant/dashboard", { replace: true });
       return;
     }
-    if (user) {
-      loadBookings();
-    } else if (!authLoading) {
+    if (user && profile) {
+      if (loadedBookingsUserRef.current !== user.id) {
+        loadedBookingsUserRef.current = user.id;
+        loadBookings();
+      }
+    } else if (!authLoading && !user) {
       setLoading(false);
     }
-  }, [user, profile, isAdmin, isConsultant, authLoading, navigate]);
+  }, [user?.id, profile?.role, isAdmin, isConsultant, authLoading, navigate]);
 
   const loadFollowUps = async () => {
     try {

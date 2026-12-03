@@ -3,6 +3,7 @@ import { useParams, useNavigate, Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { motion, useInView } from "framer-motion";
 import { consultantsService } from "@/services/consultants";
+import { resolveConsultantIndustries, formatConsultantBio } from "@/utils/consultantIndustry";
 import { useCurrency } from "@/contexts/CurrencyContext";
 import { useAuth } from "@/contexts/AuthContext";
 import Header from "@/components/Header";
@@ -110,7 +111,8 @@ export default function ConsultantProfile() {
   }
 
   const socialLinks = consultant.social_links as any || {};
-  const categoriesList = consultant.categories || [];
+  const categoriesList = resolveConsultantIndustries(consultant);
+  const formattedBio = formatConsultantBio(consultant.bio);
   const languagesList = consultant.languages || ['English', 'Hindi'];
   const price = selectedDuration === 30 ? (consultant.pricing_30 || consultant.pricing_60) : consultant.pricing_60;
 
@@ -118,7 +120,7 @@ export default function ConsultantProfile() {
     <div className="min-h-screen bg-background overflow-x-hidden">
       <SEO
         title={`${consultant.name} - ${consultant.title || "Business Consultant"}`}
-        description={`${consultant.bio ? consultant.bio.slice(0, 150) + "..." : `Book a 1-on-1 strategic consultation with ${consultant.name} on Foundarly.`}`}
+        description={`${formattedBio ? formattedBio.slice(0, 150) + "..." : `Book a 1-on-1 strategic consultation with ${consultant.name} on Foundarly.`}`}
         url={`https://foundarly.in/consultants/${consultant.id}`}
         image={consultant.image_url || "https://foundarly.in/og-image.jpg"}
         structuredData={{
@@ -128,7 +130,7 @@ export default function ConsultantProfile() {
             "@type": "Person",
             "name": consultant.name,
             "jobTitle": consultant.title,
-            "description": consultant.bio,
+            "description": formattedBio,
             "image": consultant.image_url,
             "worksFor": {
               "@type": "Organization",
@@ -240,8 +242,8 @@ export default function ConsultantProfile() {
                       {consultant.experience}
                     </span>
                   )}
-                  <span className="flex items-center gap-1.5 text-amber-400 font-semibold">
-                    <Star className="w-3.5 h-3.5 fill-amber-400" />
+                  <span className="flex items-center gap-1.5 text-amber-800 dark:text-amber-300 font-semibold">
+                    <Star className="w-3.5 h-3.5 fill-amber-600 dark:fill-amber-300" />
                     4.9 (50+ Sessions)
                   </span>
                 </div>
@@ -252,7 +254,8 @@ export default function ConsultantProfile() {
                     {categoriesList.map((cat: string) => (
                       <span
                         key={cat}
-                        className="px-3 py-1 rounded-full text-xs font-semibold bg-primary/10 text-primary border border-primary/20 flex items-center gap-1"
+                        data-industry-tag={cat}
+                        className="px-3 py-1 rounded-full text-xs font-semibold bg-primary/15 text-amber-900 dark:text-amber-300 border border-primary/35 flex items-center gap-1"
                       >
                         <Tag className="w-3 h-3" />
                         {cat}
@@ -274,15 +277,17 @@ export default function ConsultantProfile() {
 
                 {isClientRole ? (
                   <Button
+                    aria-label={`Book ${consultant.name}`}
                     onClick={() => navigate(`/booking?consultant=${consultant.id}`)}
-                    className="w-full md:w-auto glow-gold-sm font-semibold px-6 py-2.5 rounded-full text-xs"
+                    className="w-full md:w-auto glow-gold-sm bg-primary text-zinc-950 font-semibold px-6 py-2.5 rounded-full text-xs"
                   >
                     Book Session Now
                   </Button>
                 ) : (
                   <Button
+                    aria-label={`Schedule consultation with ${consultant.name}`}
                     onClick={() => navigate(`/booking?consultant=${consultant.id}`)}
-                    className="w-full md:w-auto bg-primary hover:bg-primary/90 text-primary-foreground font-semibold px-6 py-2.5 rounded-full text-xs"
+                    className="w-full md:w-auto bg-primary hover:bg-primary/90 text-zinc-950 font-semibold px-6 py-2.5 rounded-full text-xs"
                   >
                     Schedule Consultation
                   </Button>
@@ -311,8 +316,8 @@ export default function ConsultantProfile() {
                   <Award className="w-5 h-5 text-primary" />
                   <h2 className="font-display text-xl font-bold text-foreground">About {consultant.name}</h2>
                 </div>
-                <p className="text-sm sm:text-base text-muted-foreground leading-relaxed whitespace-pre-line">
-                  {consultant.bio}
+                <p className="text-sm sm:text-base text-zinc-700 dark:text-zinc-300 leading-relaxed whitespace-pre-line">
+                  {formattedBio}
                 </p>
               </motion.div>
 

@@ -125,7 +125,7 @@ export default function Footer() {
               </li>
               <li>
                 <Link to="/apply-consultant" className="text-muted-foreground hover:text-primary transition-colors inline-block hover:translate-x-0.5 duration-200">
-                  Become a Consultant
+                  Become an Expert
                 </Link>
               </li>
             </ul>

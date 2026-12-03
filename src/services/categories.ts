@@ -44,17 +44,47 @@ export const OFFICIAL_CATEGORIES = [
   "Engineering Equipment"
 ];
 
-// Initial default images for sample industries (Instagram-style visual demo)
-const SAMPLE_CATEGORY_IMAGES: Record<string, string> = {
+// Photographic thumbnails for all 29 official industries (verified HTTP 200 images)
+export const SAMPLE_CATEGORY_IMAGES: Record<string, string> = {
+  "Lodging / Hotel": "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=300&auto=format&fit=crop&q=80",
   "Artificial Intelligence": "https://images.unsplash.com/photo-1677442136019-21780ecad995?w=300&auto=format&fit=crop&q=80",
+  "Education": "https://images.unsplash.com/photo-1523240795612-9a054b0db644?w=300&auto=format&fit=crop&q=80",
   "Healthcare": "https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?w=300&auto=format&fit=crop&q=80",
   "Finance & Insurance": "https://images.unsplash.com/photo-1590283603385-17ffb3a7f29f?w=300&auto=format&fit=crop&q=80",
+  "Transport & Logistics": "https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?w=300&auto=format&fit=crop&q=80",
   "Information Technology": "https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?w=300&auto=format&fit=crop&q=80",
-  "Fashion": "https://images.unsplash.com/photo-1490481651871-ab68de25d43d?w=300&auto=format&fit=crop&q=80",
+  "Agriculture & Forestry": "https://images.unsplash.com/photo-1625246333195-78d9c38ad449?w=300&auto=format&fit=crop&q=80",
+  "Construction": "https://images.unsplash.com/photo-1504307651254-35680f356dfd?w=300&auto=format&fit=crop&q=80",
   "Real Estate": "https://images.unsplash.com/photo-1560518883-ce09059eeffa?w=300&auto=format&fit=crop&q=80",
-  "Lodging / Hotel": "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=300&auto=format&fit=crop&q=80",
-  "Education": "https://images.unsplash.com/photo-1523240795612-9a054b0db644?w=300&auto=format&fit=crop&q=80"
+  "Jewellery (Artificial)": "https://images.unsplash.com/photo-1535632066927-ab7c9ab60908?w=300&auto=format&fit=crop&q=80",
+  "Jewellery (Original)": "https://images.unsplash.com/photo-1515562141207-7a88fb7ce338?w=300&auto=format&fit=crop&q=80",
+  "Media & Entertainment": "https://images.unsplash.com/photo-1478720568477-152d9b164e26?w=300&auto=format&fit=crop&q=80",
+  "Plastic": "https://images.unsplash.com/photo-1532996122724-e3c354a0b15b?w=300&auto=format&fit=crop&q=80",
+  "Packaging": "https://images.unsplash.com/photo-1607166452427-7e4477079cb9?w=300&auto=format&fit=crop&q=80",
+  "Steel, Aluminium & Copper": "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=300&auto=format&fit=crop&q=80",
+  "Electrical": "https://images.unsplash.com/photo-1473341304170-971dccb5ac1e?w=300&auto=format&fit=crop&q=80",
+  "Electronics": "https://images.unsplash.com/photo-1518770660439-4636190af475?w=300&auto=format&fit=crop&q=80",
+  "Skincare & Body Care": "https://images.unsplash.com/photo-1556228720-195a672e8a03?w=300&auto=format&fit=crop&q=80",
+  "Travelling": "https://images.unsplash.com/photo-1436491865332-7a61a109cc05?w=300&auto=format&fit=crop&q=80",
+  "Import & Export": "https://images.unsplash.com/photo-1578575437130-527eed3abbec?w=300&auto=format&fit=crop&q=80",
+  "Manufacturing": "https://images.unsplash.com/photo-1565043666747-69f6646db940?w=300&auto=format&fit=crop&q=80",
+  "Wholesale & Retail": "https://images.unsplash.com/photo-1441986300917-64674bd600d8?w=300&auto=format&fit=crop&q=80",
+  "Food Processing": "https://images.unsplash.com/photo-1556909114-f6e7ad7d3136?w=300&auto=format&fit=crop&q=80",
+  "Spices & Dry Fruits": "https://images.unsplash.com/photo-1596040033229-a9821ebd058d?w=300&auto=format&fit=crop&q=80",
+  "Fashion": "https://images.unsplash.com/photo-1490481651871-ab68de25d43d?w=300&auto=format&fit=crop&q=80",
+  "Wood & Hardware": "https://images.unsplash.com/photo-1538688525198-9b88f6f53126?w=300&auto=format&fit=crop&q=80",
+  "Automobile": "https://images.unsplash.com/photo-1492144534655-ae79c964c9d7?w=300&auto=format&fit=crop&q=80",
+  "Engineering Equipment": "https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?w=300&auto=format&fit=crop&q=80",
 };
+
+const CATEGORY_IMAGE_BY_LOWER_NAME = new Map<string, string>(
+  Object.entries(SAMPLE_CATEGORY_IMAGES).map(([name, url]) => [name.toLowerCase(), url])
+);
+
+export function getDefaultCategoryImageUrl(categoryName?: string | null): string | null {
+  if (!categoryName) return null;
+  return SAMPLE_CATEGORY_IMAGES[categoryName] || CATEGORY_IMAGE_BY_LOWER_NAME.get(categoryName.trim().toLowerCase()) || null;
+}
 
 export const FALLBACK_CATEGORIES: Category[] = OFFICIAL_CATEGORIES.map((catName, index) => ({
   id: `cat-${index + 1}`,
@@ -76,7 +106,10 @@ function getLocalCategories(): Category[] {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed;
+        return parsed.map((cat: Category) => ({
+          ...cat,
+          image_url: cat.image_url || getDefaultCategoryImageUrl(cat.name),
+        }));
       }
     }
   } catch (err) {
@@ -113,7 +146,7 @@ export const categoriesService = {
     const localList = getLocalCategories();
 
     if (remoteData) {
-      // Merge remote data with any local image uploads or modifications
+      // Merge remote data with any local image uploads or default curated visuals
       const localMap = new Map(localList.map(c => [c.id, c]));
       const localNameMap = new Map(localList.map(c => [c.name.toLowerCase(), c]));
 
@@ -122,7 +155,7 @@ export const categoriesService = {
         return {
           ...remote,
           slug: remote.slug || local?.slug || remote.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
-          image_url: remote.image_url ?? local?.image_url ?? null,
+          image_url: remote.image_url || local?.image_url || getDefaultCategoryImageUrl(remote.name),
           icon: remote.icon || local?.icon || "Briefcase",
         };
       });

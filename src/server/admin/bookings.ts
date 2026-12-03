@@ -2,6 +2,7 @@ import dotenv from 'dotenv';
 import { createClient } from '@supabase/supabase-js';
 import { isAllowedAdminEmail, isDeveloperAdmin } from '../../lib/authorization.js';
 import { getCanonicalBookingStatus } from '../../utils/bookingLifecycle.js';
+import { syncEligibleCompletedBookings } from '../bookingCompletion.js';
 import { normalizeTimeSlot } from '../../utils/timeSlots.js';
 import { sendEmail, getSmtpConfig } from '../mailer.js';
 import {
@@ -642,7 +643,7 @@ export function createAdminBookingsHandler(customDeps?: Partial<AdminBookingsHan
           }
         }
 
-        let formatted = (bookingsList || []).map((b: any) => ({
+        const rawFormatted = (bookingsList || []).map((b: any) => ({
           ...b,
           status: (b.status || 'pending').toLowerCase().trim(),
           payment_status: (b.payment_status || 'pending').toLowerCase().trim(),
@@ -652,6 +653,9 @@ export function createAdminBookingsHandler(customDeps?: Partial<AdminBookingsHan
             null,
           upi_payment: b.upi_payment ?? upiPaymentsMap.get(b.id) ?? null,
         }));
+
+        const { bookings: syncedBookings } = await syncEligibleCompletedBookings(supabaseAdminClient, rawFormatted);
+        let formatted = syncedBookings;
 
         if (statusFilter && statusFilter !== 'all') {
           formatted = formatted.filter((b: any) => {

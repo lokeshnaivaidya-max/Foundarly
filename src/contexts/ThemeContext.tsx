@@ -115,7 +115,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       root.style.setProperty('--secondary', '240 4% 16%');
       root.style.setProperty('--secondary-foreground', '40 15% 80%');
       root.style.setProperty('--muted', '240 4% 14%');
-      root.style.setProperty('--muted-foreground', '240 5% 55%');
+      root.style.setProperty('--muted-foreground', '240 6% 74%');
       root.style.setProperty('--accent', '45 80% 50%');
       root.style.setProperty('--accent-foreground', '240 6% 7%');
       root.style.setProperty('--border', '240 4% 18%');
@@ -145,7 +145,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       root.style.setProperty('--secondary', '48 100% 95%');
       root.style.setProperty('--secondary-foreground', '40 10% 15%');
       root.style.setProperty('--muted', '48 50% 92%');
-      root.style.setProperty('--muted-foreground', '40 10% 45%');
+      root.style.setProperty('--muted-foreground', '40 12% 33%');
       root.style.setProperty('--accent', '45 100% 55%');
       root.style.setProperty('--accent-foreground', '0 0% 100%');
       root.style.setProperty('--border', '45 30% 85%');

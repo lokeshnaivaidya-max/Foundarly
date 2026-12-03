@@ -120,10 +120,12 @@ describe('Foundarly Follow-up Scheduling Workflow', () => {
     it('handles various time string formats gracefully', () => {
       const dt1 = parseFollowUpDateTime('2026-10-12', '14:30');
       const dt2 = parseFollowUpDateTime('2026-10-12', '2:30 PM');
-      expect(dt1.getUTCHours()).toBe(14);
-      expect(dt1.getUTCMinutes()).toBe(30);
-      expect(dt2.getUTCHours()).toBe(14);
-      expect(dt2.getUTCMinutes()).toBe(30);
+      // 14:30 IST (UTC+05:30) corresponds to 09:00 UTC
+      expect(dt1.getUTCHours()).toBe(9);
+      expect(dt1.getUTCMinutes()).toBe(0);
+      expect(dt2.getUTCHours()).toBe(9);
+      expect(dt2.getUTCMinutes()).toBe(0);
+      expect(dt1.getTime()).toBe(dt2.getTime());
     });
   });
 

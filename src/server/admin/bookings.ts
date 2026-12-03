@@ -1,6 +1,7 @@
 import dotenv from 'dotenv';
 import { createClient } from '@supabase/supabase-js';
 import { isAllowedAdminEmail, isDeveloperAdmin } from '../../lib/authorization.js';
+import { getCanonicalBookingStatus } from '../../utils/bookingLifecycle.js';
 import { normalizeTimeSlot } from '../../utils/timeSlots.js';
 import { sendEmail, getSmtpConfig } from '../mailer.js';
 import {
@@ -208,13 +209,21 @@ async function defaultAuthenticateAdmin(
     };
   }
 
-  if (!profile && isAllowlisted) {
+  if (!profile && (isAllowlisted || isDevAdmin)) {
+    const autoRole = isDevAdmin ? 'developer_admin' : 'super_admin';
     const autoProfile = {
       id: user.id,
-      role: 'super_admin',
-      full_name: user.user_metadata?.full_name || 'Super Admin',
+      role: autoRole,
+      full_name: user.user_metadata?.full_name || (isDevAdmin ? 'Developer Admin' : 'Super Admin'),
     };
-    supabaseAdminClient.from('profiles').upsert(autoProfile).then();
+    try {
+      const upsertRes = supabaseAdminClient.from('profiles').upsert(autoProfile);
+      if (upsertRes && typeof upsertRes.then === 'function') {
+        upsertRes.then(undefined, () => null);
+      }
+    } catch {
+      // Non-fatal profile sync
+    }
     return { ok: true, user, profile: autoProfile };
   }
 
@@ -234,6 +243,78 @@ function resolveSiteUrl(req: AdminRequestLike): string {
   return 'https://www.foundarlybusinessworld.in';
 }
 
+const OPTIONAL_BOOKING_WORKFLOW_COLUMNS = new Set([
+  'approved_at',
+  'approved_by',
+  'scheduled_at',
+  'scheduled_by',
+  'schedule_version',
+  'consultant_notified_at',
+  'consultant_notified_version',
+  'client_notified_at',
+  'admin_schedule_notes',
+  'rejection_reason',
+]);
+
+function extractMissingBookingColumn(error: any): string | null {
+  const raw = `${error?.message || ''} ${error?.details || ''} ${error?.hint || ''}`;
+  const patterns = [
+    /could not find the ['"]([a-z0-9_]+)['"] column/i,
+    /column ['"]([a-z0-9_]+)['"] of relation ['"]bookings['"] does not exist/i,
+    /column bookings\.([a-z0-9_]+) does not exist/i,
+    /column ['"]([a-z0-9_]+)['"] does not exist/i,
+  ];
+  for (const pat of patterns) {
+    const m = raw.match(pat);
+    if (m?.[1]) return m[1];
+  }
+  return null;
+}
+
+async function getLatestUpiPayment(supabaseAdminClient: any, bookingId: string): Promise<any | null> {
+  try {
+    let q = supabaseAdminClient
+      .from('upi_payments')
+      .select(
+        'id, booking_id, status, transaction_id, customer_name, customer_phone, customer_email, payment_amount, payment_method, verified_by, verified_at, admin_notes, created_at'
+      )
+      .eq('booking_id', bookingId);
+    if (typeof q?.order === 'function') {
+      q = q.order('created_at', { ascending: false });
+    }
+    if (typeof q?.limit === 'function') {
+      q = q.limit(1);
+    }
+    const { data, error } = await q.maybeSingle();
+    if (error) return null;
+    return data || null;
+  } catch {
+    return null;
+  }
+}
+
+async function getLatestUpiPaymentsMap(supabaseAdminClient: any): Promise<Map<string, any>> {
+  const map = new Map<string, any>();
+  try {
+    let q = supabaseAdminClient.from('upi_payments').select('*');
+    if (typeof q?.order !== 'function') {
+      return map;
+    }
+    q = q.order('created_at', { ascending: false });
+    const { data, error } = await q;
+    if (!error && Array.isArray(data)) {
+      for (const p of data) {
+        if (p?.booking_id && !map.has(p.booking_id)) {
+          map.set(p.booking_id, p);
+        }
+      }
+    }
+  } catch {
+    // Non-fatal
+  }
+  return map;
+}
+
 function defaultBuildWorkflowDeps(req: AdminRequestLike, supabaseAdminClient: any): BookingWorkflowDeps {
   const smtpConfig = getSmtpConfig();
   const siteUrl = resolveSiteUrl(req);
@@ -242,6 +323,7 @@ function defaultBuildWorkflowDeps(req: AdminRequestLike, supabaseAdminClient: an
     siteUrl,
     isEmailConfigured: () => Boolean(smtpConfig.pass),
     getBookingById: async (id: string) => {
+      let bookingRow: any = null;
       const { data, error } = await supabaseAdminClient
         .from('bookings')
         .select('*, consultants(id, name, title, email, user_id)')
@@ -254,63 +336,90 @@ function defaultBuildWorkflowDeps(req: AdminRequestLike, supabaseAdminClient: an
           .select('*')
           .eq('id', id)
           .maybeSingle();
-        return flat || null;
+        bookingRow = flat || null;
+      } else {
+        bookingRow = data || null;
       }
-      return data || null;
+
+      if (!bookingRow) return null;
+      const upiPayment = await getLatestUpiPayment(supabaseAdminClient, id);
+      return {
+        ...bookingRow,
+        upi_payment: upiPayment,
+      };
     },
     updateBooking: async (id: string, fields: Record<string, any>) => {
-      const { data, error } = await supabaseAdminClient
-        .from('bookings')
-        .update(fields)
-        .eq('id', id)
-        .select('*, consultants(id, name, title, email, user_id)')
-        .maybeSingle();
+      const payload: Record<string, any> = { ...fields };
+      let selectExpr = '*, consultants(id, name, title, email, user_id)';
+      const maxAttempts = Object.keys(fields).length + 6;
 
-      if (error) {
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        const { data, error } = await supabaseAdminClient
+          .from('bookings')
+          .update(payload)
+          .eq('id', id)
+          .select(selectExpr)
+          .maybeSingle();
+
+        if (!error) {
+          if (!data) {
+            throw new Error(`Booking update failed: booking ${id} was not found or no rows were modified.`);
+          }
+          const upiPayment = await getLatestUpiPayment(supabaseAdminClient, id);
+          return {
+            ...data,
+            upi_payment: upiPayment ?? data.upi_payment ?? null,
+          };
+        }
+
         const msg = (error.message || '').toLowerCase();
         const code = (error as any).code || '';
-        if (code === 'PGRST204' || code === '42703' || msg.includes('column') || msg.includes('schema cache')) {
-          const coreAllowedKeys = [
-            'status',
-            'payment_status',
-            'date',
-            'time',
-            'meeting_room_id',
-            'updated_at',
-            'rejection_reason',
-          ];
-          const coreFields: Record<string, any> = {};
-          for (const k of coreAllowedKeys) {
-            if (k in fields) coreFields[k] = fields[k];
-          }
-          const fallbackRes = await supabaseAdminClient
-            .from('bookings')
-            .update(coreFields)
-            .eq('id', id)
-            .select('*, consultants(id, name, title, email, user_id)')
-            .maybeSingle();
 
-          if (fallbackRes.error && (fallbackRes.error.message || '').toLowerCase().includes('bookings_status_check')) {
-            if (coreFields.status === 'scheduled') {
-              coreFields.status = 'confirmed';
-            } else if (coreFields.status === 'approved_awaiting_schedule') {
-              coreFields.status = 'pending';
-            }
-            const compatRes = await supabaseAdminClient
-              .from('bookings')
-              .update(coreFields)
-              .eq('id', id)
-              .select('*, consultants(id, name, title, email, user_id)')
-              .maybeSingle();
-            if (compatRes.error) throw compatRes.error;
-            return compatRes.data;
-          }
-          if (fallbackRes.error) throw fallbackRes.error;
-          return fallbackRes.data;
+        if (selectExpr !== '*' && (msg.includes('relationship') || msg.includes('consultants'))) {
+          selectExpr = '*';
+          continue;
         }
+
+        if (code === '23505' || msg.includes('idx_bookings_no_double_booking')) {
+          const conflictErr: any = new Error(
+            'Consultant already has another scheduled consultation at this date and time.'
+          );
+          conflictErr.code = 'CONSULTANT_SLOT_CONFLICT';
+          throw conflictErr;
+        }
+
+        if (code === '23514' || msg.includes('bookings_status_check')) {
+          if (payload.status === 'scheduled' || payload.status === 'approved_awaiting_schedule') {
+            payload.status = 'confirmed';
+            continue;
+          }
+        }
+
+        if (code === 'PGRST204' || code === '42703' || msg.includes('column') || msg.includes('schema cache')) {
+          const missingCol = extractMissingBookingColumn(error);
+          if (missingCol && missingCol in payload && OPTIONAL_BOOKING_WORKFLOW_COLUMNS.has(missingCol)) {
+            console.warn(`[Admin Workflow] Stripping missing optional bookings column "${missingCol}" during update.`);
+            delete payload[missingCol];
+            continue;
+          }
+
+          let strippedAny = false;
+          for (const optCol of OPTIONAL_BOOKING_WORKFLOW_COLUMNS) {
+            if (optCol in payload) {
+              delete payload[optCol];
+              strippedAny = true;
+            }
+          }
+          if (strippedAny) {
+            console.warn('[Admin Workflow] Stripped optional workflow columns missing from database schema.');
+            continue;
+          }
+        }
+
         throw error;
       }
-      return data;
+
+      throw new Error('Booking update exceeded retry budget without completing.');
     },
     markUpiPaymentsStatus: async (bookingId, status, adminId, notes) => {
       const nowIso = new Date().toISOString();
@@ -433,68 +542,68 @@ export function createAdminBookingsHandler(customDeps?: Partial<AdminBookingsHan
     try {
       if (action === 'list') {
         const statusFilter = (getQueryParam(req.query, 'status') || '').toLowerCase().trim();
-        let query = supabaseAdminClient
+        let bookingsList: any[] | null = null;
+
+        const { data: joinedBookings, error: bErr } = await supabaseAdminClient
           .from('bookings')
           .select('*, consultants(name, title, email)')
           .order('created_at', { ascending: false });
 
-        if (statusFilter === 'pending' || statusFilter === 'pending_approval') {
-          query = query
-            .in('status', ['pending', 'pending_approval'])
-            .neq('payment_status', 'rejected')
-            .neq('payment_status', 'paid');
-        } else if (statusFilter === 'approved_awaiting_schedule') {
-          query = query.eq('status', 'approved_awaiting_schedule').neq('payment_status', 'rejected');
-        } else if (statusFilter === 'scheduled' || statusFilter === 'meeting_scheduled') {
-          query = query.in('status', ['scheduled', 'confirmed']).neq('payment_status', 'rejected');
-        } else if (statusFilter === 'confirmed') {
-          query = query
-            .in('status', ['approved_awaiting_schedule', 'scheduled', 'confirmed', 'completed'])
-            .neq('payment_status', 'rejected');
-        } else if (statusFilter === 'completed') {
-          query = query.eq('status', 'completed');
-        } else if (statusFilter === 'rejected') {
-          query = query.or('status.eq.rejected,payment_status.eq.rejected');
-        } else if (statusFilter === 'cancelled') {
-          query = query.eq('status', 'cancelled');
-        }
-
-        const { data: bookings, error: bErr } = await query;
         if (bErr) {
           console.warn('[Admin API] Joined bookings query error, trying flat select:', bErr.message);
-          let flatQuery = supabaseAdminClient
+          const { data: flatBookings, error: flatErr } = await supabaseAdminClient
             .from('bookings')
             .select('*')
             .order('created_at', { ascending: false });
-          if (statusFilter === 'pending' || statusFilter === 'pending_approval') {
-            flatQuery = flatQuery
-              .in('status', ['pending', 'pending_approval'])
-              .neq('payment_status', 'rejected')
-              .neq('payment_status', 'paid');
-          } else if (statusFilter === 'approved_awaiting_schedule') {
-            flatQuery = flatQuery.eq('status', 'approved_awaiting_schedule').neq('payment_status', 'rejected');
-          } else if (statusFilter === 'scheduled' || statusFilter === 'meeting_scheduled') {
-            flatQuery = flatQuery.in('status', ['scheduled', 'confirmed']).neq('payment_status', 'rejected');
-          } else if (statusFilter === 'completed') {
-            flatQuery = flatQuery.eq('status', 'completed');
-          } else if (statusFilter === 'rejected') {
-            flatQuery = flatQuery.or('status.eq.rejected,payment_status.eq.rejected');
-          } else if (statusFilter === 'cancelled') {
-            flatQuery = flatQuery.eq('status', 'cancelled');
-          }
-          const { data: flatBookings, error: flatErr } = await flatQuery;
           if (flatErr) {
             return res.status(500).json({ success: false, error: flatErr.message, bookings: [] });
           }
-          return res.status(200).json({ success: true, bookings: flatBookings || [] });
+          bookingsList = flatBookings || [];
+        } else {
+          bookingsList = joinedBookings || [];
         }
 
-        const formatted = (bookings || []).map((b: any) => ({
+        const upiPaymentsMap = await getLatestUpiPaymentsMap(supabaseAdminClient);
+
+        let formatted = (bookingsList || []).map((b: any) => ({
           ...b,
           status: (b.status || 'pending').toLowerCase().trim(),
           payment_status: (b.payment_status || 'pending').toLowerCase().trim(),
           consultants: Array.isArray(b.consultants) ? b.consultants[0] : b.consultants,
+          upi_payment: b.upi_payment ?? upiPaymentsMap.get(b.id) ?? null,
         }));
+
+        if (statusFilter && statusFilter !== 'all') {
+          formatted = formatted.filter((b: any) => {
+            const canonical = getCanonicalBookingStatus(b);
+            if (statusFilter === 'pending' || statusFilter === 'pending_approval') {
+              return canonical === 'pending_approval';
+            }
+            if (statusFilter === 'approved_awaiting_schedule') {
+              return canonical === 'approved_awaiting_schedule';
+            }
+            if (statusFilter === 'scheduled' || statusFilter === 'meeting_scheduled') {
+              return canonical === 'meeting_scheduled';
+            }
+            if (statusFilter === 'confirmed') {
+              return (
+                canonical === 'approved_awaiting_schedule' ||
+                canonical === 'meeting_scheduled' ||
+                canonical === 'completed'
+              );
+            }
+            if (statusFilter === 'completed') {
+              return canonical === 'completed';
+            }
+            if (statusFilter === 'rejected') {
+              return canonical === 'rejected';
+            }
+            if (statusFilter === 'cancelled') {
+              return canonical === 'cancelled';
+            }
+            return true;
+          });
+        }
 
         return res.status(200).json({ success: true, bookings: formatted });
       }

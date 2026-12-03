@@ -633,13 +633,15 @@ describe('Vercel Admin Scheduling API, Routing, Contracts & Security Suite', () 
     );
     assert.ok(!getAllSlice.includes("supabase\n        .from('bookings')"), 'getAll must not fall back to direct client DB queries');
 
-    // AdminBookings reads emailDelivery & idempotent cleanly (not res.email or res.duplicate)
+    // AdminBookings reads emailDelivery & idempotent cleanly and uses IST date formatting
     assert.ok(adminBookingsSrc.includes('res.emailDelivery'), 'AdminBookings must inspect res.emailDelivery');
     assert.ok(adminBookingsSrc.includes('res.idempotent'), 'AdminBookings must inspect res.idempotent');
     assert.ok(!adminBookingsSrc.includes('res.email?.'), 'AdminBookings must not check nonexistent res.email');
     assert.ok(!adminBookingsSrc.includes('res.duplicate'), 'AdminBookings must not check nonexistent res.duplicate');
     assert.ok(!adminBookingsSrc.includes('sendBookingRejection'), 'AdminBookings must not send duplicate client rejection email');
     assert.ok(adminBookingsSrc.includes('parseTimeString(booking.time)'), 'AdminBookings must convert 12h time to 24h for time input');
+    assert.ok(adminBookingsSrc.includes('formatDateInIST('), 'AdminBookings must format booking dates in IST');
+    assert.ok(!adminBookingsSrc.includes('new Date(b.date).toLocaleDateString'), 'AdminBookings must not use browser-timezone toLocaleDateString on YYYY-MM-DD');
 
     // UPIVerification delegates linked bookings exclusively to server approveBooking/rejectBooking
     assert.ok(!upiVerificationSrc.includes('sendBookingRejection'), 'UPIVerification must not send duplicate rejection email');
@@ -652,4 +654,399 @@ describe('Vercel Admin Scheduling API, Routing, Contracts & Security Suite', () 
     assert.ok(noticeIdx > selectConsultantIdx && noticeIdx < sessionDurationIdx, 'Compact scheduling notice must appear below consultant dropdown and before session duration');
     assert.ok(!bookingPageSrc.includes('No Date or Time Needed Now'), 'Old bulky card heading must be removed');
   });
+
+  it('7. Real handler default auth & DB deps: Developer Admin approves and schedules on both migrated and legacy schemas without dropping approval', async () => {
+    function createSimulatedDbHandler(dbOptions: {
+      missingColumns?: Set<string>;
+      enforceLegacyStatusCheck?: boolean;
+      initialUpiStatus?: 'pending' | 'verified';
+      initialBookingStatus?: string;
+      initialPaymentStatus?: string;
+      userEmail?: string;
+      userRole?: string | null;
+      omitProfileRow?: boolean;
+    }) {
+      const DEV_ADMIN_ID = '99999999-aaaa-4aaa-8aaa-999999999999';
+      const userEmail = dbOptions.userEmail ?? 'foundarly@developer.in';
+
+      const dbState = {
+        booking: {
+          id: BOOKING_ID,
+          user_id: CLIENT_USER_ID,
+          consultant_id: CONSULTANT_ID,
+          name: 'Aarav Mehta',
+          email: 'aarav@example.com',
+          date: null as string | null,
+          time: null as string | null,
+          session_duration: 60,
+          session_price: 2999,
+          status: dbOptions.initialBookingStatus ?? 'pending',
+          payment_status: dbOptions.initialPaymentStatus ?? 'pending',
+          meeting_room_id: null as string | null,
+          approved_at: null as string | null,
+          approved_by: null as string | null,
+          scheduled_at: null as string | null,
+          scheduled_by: null as string | null,
+          schedule_version: 0,
+          consultant_notified_version: 0,
+          consultant_notified_at: null as string | null,
+          client_notified_at: null as string | null,
+          admin_schedule_notes: null as string | null,
+          message: 'Need GTM review',
+        } as Record<string, any>,
+        upi: {
+          id: '77777777-bbbb-4bbb-8bbb-777777777777',
+          booking_id: BOOKING_ID,
+          status: dbOptions.initialUpiStatus ?? 'pending',
+          transaction_id: 'UTR-123456',
+          customer_name: 'Aarav Mehta',
+          customer_phone: '+91 9876543210',
+          customer_email: 'aarav@example.com',
+          payment_amount: 2999,
+          payment_method: 'UPI',
+          verified_by: dbOptions.initialUpiStatus === 'verified' ? DEV_ADMIN_ID : null,
+          verified_at: dbOptions.initialUpiStatus === 'verified' ? '2026-12-03T09:00:00.000Z' : null,
+          admin_notes: null as string | null,
+          created_at: '2026-12-03T08:00:00.000Z',
+        } as Record<string, any>,
+        consultant: {
+          id: CONSULTANT_ID,
+          user_id: CONSULTANT_USER_ID,
+          name: 'Dr. Kavita Rao',
+          title: 'Principal Partner',
+          email: 'kavita.rao@foundarly.test',
+        },
+        profile: dbOptions.omitProfileRow
+          ? null
+          : {
+              id: DEV_ADMIN_ID,
+              role: dbOptions.userRole ?? 'developer_admin',
+              full_name: 'Developer Admin',
+            },
+      };
+
+      const fakeDbClient = {
+        auth: {
+          getUser: async (token: string) => {
+            if (token === 'dev-admin-tok') {
+              return {
+                data: {
+                  user: {
+                    id: DEV_ADMIN_ID,
+                    email: userEmail,
+                    user_metadata: { role: dbOptions.userRole ?? 'developer_admin' },
+                    app_metadata: {},
+                  },
+                },
+                error: null,
+              };
+            }
+            return { data: { user: null }, error: { message: 'Invalid token' } };
+          },
+        },
+        from(table: string) {
+          if (table === 'profiles') {
+            return {
+              select() {
+                return {
+                  eq() {
+                    return {
+                      maybeSingle: async () => ({ data: dbState.profile, error: null }),
+                    };
+                  },
+                };
+              },
+              upsert: async (row: any) => {
+                dbState.profile = row;
+                return { data: row, error: null };
+              },
+            };
+          }
+
+          if (table === 'upi_payments') {
+            return {
+              select() {
+                const chain: any = {
+                  eq() { return chain; },
+                  order() { return chain; },
+                  limit() { return chain; },
+                  maybeSingle: async () => ({ data: { ...dbState.upi }, error: null }),
+                  then(resolve: any) {
+                    return resolve({ data: [{ ...dbState.upi }], error: null });
+                  },
+                };
+                return chain;
+              },
+              update(vals: Record<string, any>) {
+                return {
+                  eq: async (_col: string, bId: string) => {
+                    if (bId === dbState.booking.id) {
+                      dbState.upi = { ...dbState.upi, ...vals };
+                    }
+                    return { error: null };
+                  },
+                };
+              },
+            };
+          }
+
+          if (table === 'bookings') {
+            return {
+              select() {
+                const chain: any = {
+                  _excludeId: null as string | null,
+                  _eqId: null as string | null,
+                  eq(col: string, val: any) {
+                    if (col === 'id') chain._eqId = val;
+                    return chain;
+                  },
+                  neq(col: string, val: any) {
+                    if (col === 'id') chain._excludeId = val;
+                    return chain;
+                  },
+                  order: async () => ({
+                    data: [{ ...dbState.booking, consultants: dbState.consultant }],
+                    error: null,
+                  }),
+                  maybeSingle: async () => {
+                    if (chain._eqId && chain._eqId !== dbState.booking.id) {
+                      return { data: null, error: null };
+                    }
+                    return {
+                      data: { ...dbState.booking, consultants: dbState.consultant },
+                      error: null,
+                    };
+                  },
+                  then(resolve: any) {
+                    const rows =
+                      chain._excludeId === dbState.booking.id ? [] : [{ ...dbState.booking }];
+                    return resolve({ data: rows, error: null });
+                  },
+                };
+                return chain;
+              },
+              update(vals: Record<string, any>) {
+                return {
+                  eq(_col: string, targetId: string) {
+                    return {
+                      select() {
+                        return {
+                          maybeSingle: async () => {
+                            if (targetId !== dbState.booking.id) {
+                              return { data: null, error: null };
+                            }
+                            for (const col of dbOptions.missingColumns || []) {
+                              if (col in vals) {
+                                return {
+                                  data: null,
+                                  error: {
+                                    code: 'PGRST204',
+                                    message: `Could not find the '${col}' column of 'bookings' in the schema cache`,
+                                  },
+                                };
+                              }
+                            }
+                            if (
+                              dbOptions.enforceLegacyStatusCheck &&
+                              (vals.status === 'approved_awaiting_schedule' || vals.status === 'scheduled')
+                            ) {
+                              return {
+                                data: null,
+                                error: {
+                                  code: '23514',
+                                  message:
+                                    'new row for relation "bookings" violates check constraint "bookings_status_check"',
+                                },
+                              };
+                            }
+                            dbState.booking = { ...dbState.booking, ...vals };
+                            return {
+                              data: { ...dbState.booking, consultants: dbState.consultant },
+                              error: null,
+                            };
+                          },
+                        };
+                      },
+                    };
+                  },
+                };
+              },
+            };
+          }
+
+          throw new Error(`Unexpected table ${table}`);
+        },
+      };
+
+      const handler = createAdminBookingsHandler({
+        getServiceClient: () => fakeDbClient,
+      });
+
+      return { handler, dbState };
+    }
+
+    // Scenario A: Partial schema where only `admin_schedule_notes` is missing; `approved_at` & `approved_by` MUST still persist
+    const scenarioA = createSimulatedDbHandler({
+      missingColumns: new Set(['admin_schedule_notes']),
+      omitProfileRow: true, // Developer admin authenticated via allowlist even if profile row missing
+    });
+
+    const approveA = createMockResponse();
+    await scenarioA.handler(
+      {
+        method: 'POST',
+        url: `/api/admin/bookings/${BOOKING_ID}/approve`,
+        headers: { authorization: 'Bearer dev-admin-tok' },
+      },
+      approveA.res
+    );
+    assert.equal(approveA.getStatus(), 200);
+    assert.equal(scenarioA.dbState.booking.status, 'approved_awaiting_schedule');
+    assert.equal(scenarioA.dbState.booking.payment_status, 'paid');
+    assert.ok(scenarioA.dbState.booking.approved_at, 'approved_at must NOT be stripped when a different optional column is missing');
+    assert.ok(scenarioA.dbState.booking.approved_by, 'approved_by must NOT be stripped when a different optional column is missing');
+    assert.equal(scenarioA.dbState.upi.status, 'verified');
+
+    const scheduleA = createMockResponse();
+    await scenarioA.handler(
+      {
+        method: 'POST',
+        url: `/api/admin/bookings/${BOOKING_ID}/schedule`,
+        headers: { authorization: 'Bearer dev-admin-tok' },
+        body: { date: '2099-10-15', time: '14:30', adminNotes: 'Confirmed on call' },
+      },
+      scheduleA.res
+    );
+    assert.equal(scheduleA.getStatus(), 200);
+    assert.equal(scheduleA.getBody().success, true);
+    assert.equal(scenarioA.dbState.booking.date, '2099-10-15');
+    assert.equal(scenarioA.dbState.booking.time, '02:30 PM');
+
+    // Scenario B: Pre-migration DB missing approved_at/schedule_version AND enforcing legacy bookings_status_check
+    const scenarioB = createSimulatedDbHandler({
+      missingColumns: new Set([
+        'approved_at',
+        'approved_by',
+        'scheduled_at',
+        'scheduled_by',
+        'schedule_version',
+        'consultant_notified_at',
+        'consultant_notified_version',
+        'client_notified_at',
+        'admin_schedule_notes',
+      ]),
+      enforceLegacyStatusCheck: true,
+    });
+
+    const approveB = createMockResponse();
+    await scenarioB.handler(
+      {
+        method: 'POST',
+        url: `/api/admin/bookings/${BOOKING_ID}/approve`,
+        headers: { authorization: 'Bearer dev-admin-tok' },
+      },
+      approveB.res
+    );
+    assert.equal(approveB.getStatus(), 200);
+    assert.equal(scenarioB.dbState.booking.status, 'confirmed', 'Legacy DB fallback must use confirmed, NEVER pending');
+    assert.equal(scenarioB.dbState.booking.payment_status, 'paid');
+    assert.equal(scenarioB.dbState.booking.meeting_room_id, null);
+
+    // Scheduling immediately after approval MUST succeed (200), never return 409 APPROVAL_REQUIRED
+    const scheduleB = createMockResponse();
+    await scenarioB.handler(
+      {
+        method: 'POST',
+        url: `/api/admin/bookings/${BOOKING_ID}/schedule`,
+        headers: { authorization: 'Bearer dev-admin-tok' },
+        body: { date: '2099-10-16', time: '10:30 AM' },
+      },
+      scheduleB.res
+    );
+    assert.equal(scheduleB.getStatus(), 200);
+    assert.equal(scheduleB.getBody().success, true);
+    assert.equal(scenarioB.dbState.booking.status, 'confirmed');
+    assert.equal(scenarioB.dbState.booking.date, '2099-10-16');
+    assert.equal(scenarioB.dbState.booking.time, '10:30 AM');
+
+    // Scenario C: UI shows Awaiting Schedule because upi_payments.status = 'verified', even though bookings row lagged behind as pending
+    const scenarioC = createSimulatedDbHandler({
+      initialBookingStatus: 'pending',
+      initialPaymentStatus: 'pending',
+      initialUpiStatus: 'verified',
+    });
+
+    // Re-approving must actually sync the bookings row rather than skipping as idempotent no-op
+    const approveC = createMockResponse();
+    await scenarioC.handler(
+      {
+        method: 'POST',
+        url: `/api/admin/bookings/${BOOKING_ID}/approve`,
+        headers: { authorization: 'Bearer dev-admin-tok' },
+      },
+      approveC.res
+    );
+    assert.equal(approveC.getStatus(), 200);
+    assert.notEqual(approveC.getBody().idempotent, true);
+    assert.equal(scenarioC.dbState.booking.status, 'approved_awaiting_schedule');
+    assert.equal(scenarioC.dbState.booking.payment_status, 'paid');
+    assert.ok(scenarioC.dbState.booking.approved_at);
+
+    // Scheduling directly when upi_payments is already verified also synchronizes payment_status & approved_at
+    const scenarioC2 = createSimulatedDbHandler({
+      initialBookingStatus: 'pending',
+      initialPaymentStatus: 'pending',
+      initialUpiStatus: 'verified',
+    });
+    const scheduleC2 = createMockResponse();
+    await scenarioC2.handler(
+      {
+        method: 'POST',
+        url: `/api/admin/bookings/${BOOKING_ID}/schedule`,
+        headers: { authorization: 'Bearer dev-admin-tok' },
+        body: { date: '2099-10-17', time: '11:00' },
+      },
+      scheduleC2.res
+    );
+    assert.equal(scheduleC2.getStatus(), 200);
+    assert.equal(scenarioC2.dbState.booking.status, 'scheduled');
+    assert.equal(scenarioC2.dbState.booking.payment_status, 'paid');
+    assert.ok(scenarioC2.dbState.booking.approved_at);
+
+    // Scenario D: Genuinely unapproved pending booking MUST STILL be rejected with 409 APPROVAL_REQUIRED
+    const scenarioD = createSimulatedDbHandler({
+      initialBookingStatus: 'pending',
+      initialPaymentStatus: 'pending',
+      initialUpiStatus: 'pending',
+    });
+    const unapprovedSchedule = createMockResponse();
+    await scenarioD.handler(
+      {
+        method: 'POST',
+        url: `/api/admin/bookings/${BOOKING_ID}/schedule`,
+        headers: { authorization: 'Bearer dev-admin-tok' },
+        body: { date: '2099-10-18', time: '11:00 AM' },
+      },
+      unapprovedSchedule.res
+    );
+    assert.equal(unapprovedSchedule.getStatus(), 409);
+    assert.equal(unapprovedSchedule.getBody().code, 'APPROVAL_REQUIRED');
+
+    // Non-admin user must be denied with 403 Forbidden
+    const nonAdmin = createSimulatedDbHandler({
+      userEmail: 'client@example.com',
+      userRole: 'client',
+    });
+    const nonAdminRes = createMockResponse();
+    await nonAdmin.handler(
+      {
+        method: 'POST',
+        url: `/api/admin/bookings/${BOOKING_ID}/approve`,
+        headers: { authorization: 'Bearer dev-admin-tok' },
+      },
+      nonAdminRes.res
+    );
+    assert.equal(nonAdminRes.getStatus(), 403);
+  });
 });
+

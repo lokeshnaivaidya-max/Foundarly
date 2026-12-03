@@ -169,7 +169,16 @@ export async function approveBookingWorkflow(
     };
   }
 
-  if (canonical === 'approved_awaiting_schedule') {
+  const rawStatus = (booking.status || '').toLowerCase().trim();
+  const paymentStatus = (booking.payment_status || '').toLowerCase().trim();
+  const upiStatus = (booking.upi_payment?.status || '').toLowerCase().trim();
+  const hasPersistedApproval =
+    rawStatus === 'approved_awaiting_schedule' &&
+    paymentStatus === 'paid' &&
+    Boolean(booking.approved_at) &&
+    (!booking.upi_payment || upiStatus === 'verified');
+
+  if (canonical === 'approved_awaiting_schedule' && hasPersistedApproval) {
     return {
       statusCode: 200,
       body: {
@@ -183,15 +192,27 @@ export async function approveBookingWorkflow(
 
   const nowIso = (deps.now ? deps.now() : new Date()).toISOString();
   const cleanNotes = adminNotes ? sanitizeString(adminNotes) : 'Payment verified & booking approved — awaiting manual schedule';
+  const validAdminUuid = adminUserId && validateUUID(adminUserId) ? adminUserId : null;
 
   const updated = await deps.updateBooking(bookingId, {
     status: 'approved_awaiting_schedule',
     payment_status: 'paid',
     meeting_room_id: null,
-    approved_at: nowIso,
-    approved_by: adminUserId && validateUUID(adminUserId) ? adminUserId : null,
+    approved_at: booking.approved_at || booking.upi_payment?.verified_at || nowIso,
+    approved_by: booking.approved_by || booking.upi_payment?.verified_by || validAdminUuid,
     updated_at: nowIso,
   });
+
+  if (!updated) {
+    return {
+      statusCode: 500,
+      body: {
+        success: false,
+        error: 'Failed to persist booking approval state.',
+        code: 'APPROVAL_PERSISTENCE_FAILED',
+      },
+    };
+  }
 
   await deps.markUpiPaymentsStatus(bookingId, 'verified', adminUserId, cleanNotes);
 
@@ -386,8 +407,10 @@ export async function scheduleBookingWorkflow(
   }
 
   const normalizedTime = normalizeTimeSlot(rawTime);
+  const now = deps.now ? deps.now() : new Date();
 
-  if (isSlotInPast(cleanDate, normalizedTime)) {
+  // Admin manual coordination has a 0-minute booking lead buffer (any strict future IST instant is valid)
+  if (isSlotInPast(cleanDate, normalizedTime, now, 0)) {
     return {
       statusCode: 400,
       body: {
@@ -430,7 +453,9 @@ export async function scheduleBookingWorkflow(
   }
 
   const paymentStatus = (booking.payment_status || '').toLowerCase().trim();
-  if (paymentStatus !== 'paid') {
+  const upiStatus = (booking.upi_payment?.status || '').toLowerCase().trim();
+  const isPaymentVerified = paymentStatus === 'paid' || upiStatus === 'verified';
+  if (!isPaymentVerified) {
     return {
       statusCode: 409,
       body: {
@@ -505,21 +530,24 @@ export async function scheduleBookingWorkflow(
     };
   }
 
-  const now = deps.now ? deps.now() : new Date();
   const nowIso = now.toISOString();
   const nextVersion = currentVersion + 1;
   const meetingRoomId = booking.meeting_room_id || `foundarly-${booking.id}`;
   const cleanNotes = effectiveAdminNotes
     ? sanitizeString(effectiveAdminNotes)
     : booking.admin_schedule_notes || null;
+  const validAdminUuid = adminUserId && validateUUID(adminUserId) ? adminUserId : null;
 
   const scheduleUpdateFields: Record<string, any> = {
     status: 'scheduled',
+    payment_status: 'paid',
     date: cleanDate,
     time: normalizedTime,
     meeting_room_id: meetingRoomId,
+    approved_at: booking.approved_at || booking.upi_payment?.verified_at || nowIso,
+    approved_by: booking.approved_by || booking.upi_payment?.verified_by || validAdminUuid,
     scheduled_at: nowIso,
-    scheduled_by: adminUserId && validateUUID(adminUserId) ? adminUserId : null,
+    scheduled_by: validAdminUuid,
     schedule_version: nextVersion,
     admin_schedule_notes: cleanNotes,
     updated_at: nowIso,
@@ -528,7 +556,36 @@ export async function scheduleBookingWorkflow(
     scheduleUpdateFields.client_notified_at = null;
   }
 
-  const updatedBooking = await deps.updateBooking(bookingId, scheduleUpdateFields);
+  let updatedBooking: any;
+  try {
+    updatedBooking = await deps.updateBooking(bookingId, scheduleUpdateFields);
+  } catch (err: any) {
+    const errMsg = (err?.message || '').toLowerCase();
+    if (
+      err?.code === 'CONSULTANT_SLOT_CONFLICT' ||
+      err?.code === '23505' ||
+      errMsg.includes('idx_bookings_no_double_booking')
+    ) {
+      return {
+        statusCode: 409,
+        body: {
+          success: false,
+          error: `Consultant already has a scheduled consultation on ${cleanDate} at ${normalizedTime}.`,
+          code: 'CONSULTANT_SLOT_CONFLICT',
+        },
+      };
+    }
+    throw err;
+  }
+
+  if (booking.upi_payment && upiStatus !== 'verified') {
+    await deps.markUpiPaymentsStatus(
+      bookingId,
+      'verified',
+      adminUserId,
+      cleanNotes || 'Payment verified & meeting scheduled by administrator'
+    );
+  }
 
   // Safe email dispatch (failures are captured cleanly without rolling back saved schedule)
   const consultant = getConsultantInfo(updatedBooking?.consultants ? updatedBooking : booking);

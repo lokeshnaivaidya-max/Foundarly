@@ -122,8 +122,8 @@ export function getNowInIST(referenceDate: Date = new Date()): {
  */
 export function parseTimeString(timeStr?: string | null): { hours: number; minutes: number } | null {
   if (!timeStr || typeof timeStr !== 'string') return null;
-  const clean = timeStr.trim();
-  if (clean.toLowerCase() === 'flexible' || clean.toLowerCase() === 'unscheduled') {
+  const clean = timeStr.replace(/\s*\(?IST\)?$/i, '').trim();
+  if (!clean || clean.toLowerCase() === 'flexible' || clean.toLowerCase() === 'unscheduled') {
     return null;
   }
 
@@ -234,6 +234,25 @@ export function formatISTISOString(dateOrDateStr: Date | string, timeStr?: strin
   const hh = String(parsedTime.hours).padStart(2, '0');
   const mm = String(parsedTime.minutes).padStart(2, '0');
   return `${cleanDate}T${hh}:${mm}:00+05:30`;
+}
+
+/**
+ * Formats a YYYY-MM-DD (or ISO) date string in India Standard Time (Asia/Kolkata)
+ * without suffering off-by-one-day shifts in negative-UTC browser timezones.
+ */
+export function formatDateInIST(
+  dateStr?: string | null,
+  options: Intl.DateTimeFormatOptions = { year: 'numeric', month: 'short', day: 'numeric' }
+): string {
+  if (!dateStr || typeof dateStr !== 'string') return '';
+  const trimmed = dateStr.trim();
+  if (!trimmed) return '';
+  const parsed = parseBookingDateTime(trimmed, '12:00 PM');
+  if (!parsed || isNaN(parsed.getTime())) return trimmed;
+  return parsed.toLocaleDateString('en-IN', {
+    ...options,
+    timeZone: APP_TIMEZONE,
+  });
 }
 
 /**

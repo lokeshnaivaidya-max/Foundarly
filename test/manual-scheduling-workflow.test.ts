@@ -28,7 +28,13 @@ import {
 import {
   validateBookingStatus,
   validateDate,
+  validateTime,
 } from '../src/utils/security.js';
+import {
+  formatDateInIST,
+  isSlotInPast,
+  normalizeTimeSlot,
+} from '../src/utils/timeSlots.js';
 import {
   generateConsultantEmailHTML,
   generateConsultantEmailText,
@@ -512,4 +518,93 @@ describe('Manual Consultation Booking & Admin Scheduling Workflow', () => {
     assert.ok(consText.includes('HOW TO JOIN:'));
     assert.ok(userHtml.includes('June 15, 2099'));
   });
+
+  it('9. Admin IST date/time validation accepts near-future IST slots, handles UTC midnight rollover, and avoids browser-timezone date shifts', async () => {
+    // Now = 2026-12-03T10:00:00Z = 2026-12-03 15:30 IST
+    const harnessWithinSameDay = createInMemoryWorkflowHarness({
+      initialBooking: {
+        status: 'approved_awaiting_schedule',
+        payment_status: 'paid',
+      },
+    });
+
+    // 5 minutes in future IST (15:35 IST) MUST succeed for admin coordination (not blocked by 15-min client buffer)
+    const fiveMinsFuture = await scheduleBookingWorkflow(harnessWithinSameDay.deps, {
+      bookingId: BOOKING_ID,
+      adminUserId: ADMIN_USER_ID,
+      date: '2026-12-03',
+      time: '15:35',
+    });
+    assert.equal(fiveMinsFuture.statusCode, 200);
+    assert.equal(fiveMinsFuture.body.booking.time, '03:35 PM');
+
+    // Exact current minute (15:30 IST) and past minute (15:29 IST) MUST fail with PAST_SCHEDULE
+    const harnessCurrentMin = createInMemoryWorkflowHarness({
+      initialBooking: {
+        status: 'approved_awaiting_schedule',
+        payment_status: 'paid',
+      },
+    });
+    const currentMinuteAttempt = await scheduleBookingWorkflow(harnessCurrentMin.deps, {
+      bookingId: BOOKING_ID,
+      adminUserId: ADMIN_USER_ID,
+      date: '2026-12-03',
+      time: '15:30',
+    });
+    assert.equal(currentMinuteAttempt.statusCode, 400);
+    assert.equal(currentMinuteAttempt.body.code, 'PAST_SCHEDULE');
+
+    const pastMinuteAttempt = await scheduleBookingWorkflow(harnessCurrentMin.deps, {
+      bookingId: BOOKING_ID,
+      adminUserId: ADMIN_USER_ID,
+      date: '2026-12-03',
+      time: '15:29 IST',
+    });
+    assert.equal(pastMinuteAttempt.statusCode, 400);
+    assert.equal(pastMinuteAttempt.body.code, 'PAST_SCHEDULE');
+
+    // UTC midnight rollover: 2026-12-03T20:00:00Z == 2026-12-04 01:30 IST
+    const rolloverDeps: BookingWorkflowDeps = {
+      ...harnessCurrentMin.deps,
+      now: () => new Date('2026-12-03T20:00:00Z'),
+    };
+    const nextIstMorningAttempt = await scheduleBookingWorkflow(rolloverDeps, {
+      bookingId: BOOKING_ID,
+      adminUserId: ADMIN_USER_ID,
+      date: '2026-12-04',
+      time: '01:35',
+    });
+    assert.equal(nextIstMorningAttempt.statusCode, 200);
+    assert.equal(nextIstMorningAttempt.body.booking.date, '2026-12-04');
+    assert.equal(nextIstMorningAttempt.body.booking.time, '01:35 AM');
+
+    // 2026-12-03 23:30 IST is 2 hours in the past when IST is already 2026-12-04 01:30
+    const pastIstDayAttempt = await scheduleBookingWorkflow(
+      { ...rolloverDeps, getBookingById: async () => ({ ...harnessCurrentMin.getBooking(), status: 'approved_awaiting_schedule', payment_status: 'paid' }) },
+      {
+        bookingId: BOOKING_ID,
+        adminUserId: ADMIN_USER_ID,
+        date: '2026-12-03',
+        time: '23:30',
+      }
+    );
+    assert.equal(pastIstDayAttempt.statusCode, 400);
+    assert.equal(pastIstDayAttempt.body.code, 'PAST_SCHEDULE');
+
+    // Time validation & formatting edge cases
+    for (const validInput of ['00:30', '9:30', '14:30', '10:30 AM', '02:30 PM IST', '12:30 AM']) {
+      assert.equal(validateTime(validInput), true, `Expected validateTime(${validInput}) to be true`);
+    }
+    assert.equal(normalizeTimeSlot('00:30'), '12:30 AM');
+    assert.equal(normalizeTimeSlot('14:30 IST'), '02:30 PM');
+
+    // Default client slot helper still keeps its 15-minute buffer
+    assert.equal(isSlotInPast('2026-12-03', '03:35 PM', new Date('2026-12-03T10:00:00Z')), true);
+    assert.equal(isSlotInPast('2026-12-03', '03:35 PM', new Date('2026-12-03T10:00:00Z'), 0), false);
+
+    // formatDateInIST never shifts YYYY-MM-DD backwards regardless of host timezone
+    assert.ok(formatDateInIST('2026-12-03').includes('3'));
+    assert.ok(formatDateInIST('2026-12-03').includes('2026'));
+  });
 });
+

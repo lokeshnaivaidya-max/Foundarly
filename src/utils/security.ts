@@ -42,12 +42,12 @@ export function validateDate(date: string): boolean {
   );
 }
 
-// Validate time (HH:MM or hh:mm AM/PM)
+// Validate time (HH:MM, H:MM, or hh:mm AM/PM, optional seconds or trailing IST)
 export function validateTime(time: string): boolean {
   if (!time || typeof time !== 'string') return false;
-  const clean = time.trim();
-  const timeRegex24 = /^([01]\d|2[0-3]):([0-5]\d)(:([0-5]\d))?$/;
-  const timeRegex12 = /^(0?[1-9]|1[0-2]):([0-5]\d)\s*(AM|PM)$/i;
+  const clean = time.replace(/\s*\(?IST\)?$/i, '').trim();
+  const timeRegex24 = /^([01]?\d|2[0-3]):([0-5]\d)(:([0-5]\d))?$/;
+  const timeRegex12 = /^(0?[1-9]|1[0-2]):([0-5]\d)(:([0-5]\d))?\s*(AM|PM)$/i;
   return timeRegex24.test(clean) || timeRegex12.test(clean);
 }
 

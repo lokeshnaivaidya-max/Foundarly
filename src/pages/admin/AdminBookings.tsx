@@ -1,11 +1,19 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import { 
   Search, Download, Video, Trash2, Copy, Check, ExternalLink, 
   Mail, CheckCircle, X, CreditCard, FileText, XCircle,
   Clock, RefreshCw, AlertTriangle, Send, CalendarClock
 } from "lucide-react";
-import { normalizeTimeSlot, parseTimeString, getNowInIST } from "@/utils/timeSlots";
+import {
+  normalizeTimeSlot,
+  parseTimeString,
+  getNowInIST,
+  formatDateInIST,
+  formatTime12Hour,
+  isSlotInPast,
+} from "@/utils/timeSlots";
+import { validateTime } from "@/utils/security";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -216,7 +224,10 @@ export default function AdminBookings() {
     };
   }, []);
 
+  const loadSeqRef = useRef(0);
+
   const loadBookings = async () => {
+    const seq = ++loadSeqRef.current;
     try {
       const data = await bookingsService.getAll();
       
@@ -233,19 +244,24 @@ export default function AdminBookings() {
         console.warn("Could not fetch bulk UPI payments:", err);
       }
 
+      if (seq !== loadSeqRef.current) return;
+
       const bookingsWithPayments = data.map(booking => {
         return {
           ...booking,
-          upi_payment: paymentsMap.get(booking.id) || null,
+          upi_payment: booking.upi_payment || paymentsMap.get(booking.id) || null,
         };
       });
 
       setBookings(bookingsWithPayments);
     } catch (error) {
+      if (seq !== loadSeqRef.current) return;
       console.error('[AdminBookings] Error loading bookings:', error);
       toast.error("Failed to load bookings");
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -263,7 +279,13 @@ export default function AdminBookings() {
 
   const openScheduleDialog = (booking: any) => {
     setBookingToSchedule(booking);
-    setScheduleDate(booking.date || getNowInIST().dateStr);
+    const todayIst = getNowInIST().dateStr;
+    const currentCanonical = getCanonicalBookingStatus(booking);
+    const initialDate =
+      booking.date && (currentCanonical === "meeting_scheduled" || booking.date >= todayIst)
+        ? booking.date
+        : todayIst;
+    setScheduleDate(initialDate);
     const parsedTime = parseTimeString(booking.time);
     const time24 =
       parsedTime && parsedTime.hours < 24
@@ -279,19 +301,22 @@ export default function AdminBookings() {
 
     const cleanDate = scheduleDate.trim();
     const rawTime = scheduleTime.trim();
-    const normalizedTime = normalizeTimeSlot(rawTime) || rawTime;
-    const todayIst = getNowInIST().dateStr;
+    const nowIst = getNowInIST();
 
     if (!cleanDate || !/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
       toast.error("Please select a valid confirmed meeting date (YYYY-MM-DD).");
       return;
     }
-    if (cleanDate < todayIst) {
-      toast.error("Confirmed meeting date cannot be in the past (IST).");
+    if (!rawTime || !validateTime(rawTime)) {
+      toast.error("Please enter a valid confirmed meeting time in IST (e.g., 10:30 AM or 14:30).");
       return;
     }
-    if (!normalizedTime) {
-      toast.error("Please enter a confirmed meeting time (e.g., 10:30 AM or 14:30).");
+
+    const normalizedTime = normalizeTimeSlot(rawTime);
+    if (cleanDate < nowIst.dateStr || isSlotInPast(cleanDate, normalizedTime, new Date(), 0)) {
+      toast.error(
+        `Confirmed meeting date and time must be in the future (Current IST: ${nowIst.dateStr} ${formatTime12Hour(nowIst.hours, nowIst.minutes)}).`
+      );
       return;
     }
 
@@ -374,8 +399,15 @@ export default function AdminBookings() {
 
     setSaving(true);
     try {
+      const currentCanonical = getCanonicalBookingStatus(selectedBooking);
+      const isAlreadyPersistedApproval =
+        currentCanonical === "approved_awaiting_schedule" &&
+        selectedBooking.status === "approved_awaiting_schedule" &&
+        selectedBooking.payment_status === "paid" &&
+        Boolean(selectedBooking.approved_at);
+
       // Route workflow-critical transitions through authoritative server endpoints
-      if (form.status === "approved_awaiting_schedule" && canAdminApproveBooking(selectedBooking)) {
+      if (form.status === "approved_awaiting_schedule" && !isAlreadyPersistedApproval) {
         const res = await bookingsService.approveBooking(selectedBooking.id);
         if (!res.success) {
           toast.error(res.error || "Failed to approve booking");
@@ -387,7 +419,7 @@ export default function AdminBookings() {
         return;
       }
 
-      if (form.status === "rejected" && getCanonicalBookingStatus(selectedBooking) !== "rejected") {
+      if (form.status === "rejected" && currentCanonical !== "rejected") {
         const res = await bookingsService.rejectBooking(selectedBooking.id);
         if (!res.success) {
           toast.error(res.error || "Failed to reject booking");
@@ -399,9 +431,18 @@ export default function AdminBookings() {
         return;
       }
 
-      if ((form.status === "scheduled" || form.status === "confirmed") && form.date && form.time) {
+      if (form.status === "scheduled" || form.status === "confirmed") {
         const cleanDate = form.date.trim();
-        const normalizedTime = normalizeTimeSlot(form.time.trim()) || form.time.trim();
+        const rawTime = form.time.trim();
+        if (!cleanDate || !rawTime) {
+          toast.error("Please enter both confirmed Date and Time (IST) to schedule this meeting.");
+          return;
+        }
+        if (!validateTime(rawTime)) {
+          toast.error("Please enter a valid confirmed meeting time in IST (e.g., 10:30 AM or 14:30).");
+          return;
+        }
+        const normalizedTime = normalizeTimeSlot(rawTime);
         const res = await bookingsService.scheduleBooking({
           bookingId: selectedBooking.id,
           date: cleanDate,
@@ -420,7 +461,6 @@ export default function AdminBookings() {
       }
 
       // Guard against accidentally resetting already-approved or scheduled bookings
-      const currentCanonical = getCanonicalBookingStatus(selectedBooking);
       if (
         form.status === "pending" &&
         (currentCanonical === "approved_awaiting_schedule" || currentCanonical === "meeting_scheduled" || currentCanonical === "completed")
@@ -686,7 +726,7 @@ export default function AdminBookings() {
         b.name,
         b.email,
         getConsultantName(b),
-        b.date ? (!isNaN(new Date(b.date).getTime()) ? new Date(b.date).toLocaleDateString() : b.date) : 'Not scheduled',
+        b.date ? formatDateInIST(b.date) : 'Not scheduled',
         b.time || 'Awaiting schedule',
         b.session_duration || 'N/A',
         b.session_price || 'N/A',
@@ -976,7 +1016,7 @@ export default function AdminBookings() {
                     </TableCell>
                     <TableCell className="text-sm text-muted-foreground px-3 py-3 whitespace-nowrap">
                       {scheduledDateReady && b.date
-                        ? (!isNaN(new Date(b.date).getTime()) ? new Date(b.date).toLocaleDateString() : b.date)
+                        ? formatDateInIST(b.date)
                         : <span className="italic text-muted-foreground/70 text-xs">Not scheduled</span>}
                     </TableCell>
                     <TableCell className="text-sm text-muted-foreground px-3 py-3 whitespace-nowrap">
@@ -1358,7 +1398,7 @@ export default function AdminBookings() {
               <div className="bg-secondary/30 p-3 rounded-lg space-y-1 text-sm">
                 <p><span className="text-muted-foreground">Attendee:</span> {selectedBooking.name}</p>
                 <p><span className="text-muted-foreground">Email:</span> {selectedBooking.email}</p>
-                <p><span className="text-muted-foreground">Current Date:</span> {selectedBooking.date ? new Date(selectedBooking.date).toLocaleDateString() : "Not scheduled"}</p>
+                <p><span className="text-muted-foreground">Current Date:</span> {selectedBooking.date ? formatDateInIST(selectedBooking.date) : "Not scheduled"}</p>
                 <p><span className="text-muted-foreground">Current Time:</span> {selectedBooking.time || "Awaiting schedule"}</p>
               </div>
             )}
@@ -1392,7 +1432,7 @@ export default function AdminBookings() {
                 <p><span className="text-muted-foreground">Attendee:</span> <strong className="text-foreground">{bookingToReject.name}</strong></p>
                 <p><span className="text-muted-foreground">Email:</span> {bookingToReject.email}</p>
                 <p><span className="text-muted-foreground">Consultant:</span> {getConsultantName(bookingToReject)}</p>
-                <p><span className="text-muted-foreground">Schedule:</span> {bookingToReject.date ? `${new Date(bookingToReject.date).toLocaleDateString()} at ${bookingToReject.time || 'TBD'}` : 'Not scheduled yet'}</p>
+                <p><span className="text-muted-foreground">Schedule:</span> {bookingToReject.date ? `${formatDateInIST(bookingToReject.date)} at ${bookingToReject.time || 'TBD'}` : 'Not scheduled yet'}</p>
               </div>
 
               <div className="space-y-2">
@@ -1527,7 +1567,7 @@ export default function AdminBookings() {
                 <div className="grid grid-cols-2 gap-3 text-sm">
                   <div>
                     <p className="text-muted-foreground text-xs">Date</p>
-                    <p className="font-medium">{selectedPayment.booking_date ? new Date(selectedPayment.booking_date).toLocaleDateString() : "To be scheduled after approval"}</p>
+                    <p className="font-medium">{selectedPayment.booking_date ? formatDateInIST(selectedPayment.booking_date) : "To be scheduled after approval"}</p>
                   </div>
                   <div>
                     <p className="text-muted-foreground text-xs">Time</p>
@@ -1809,6 +1849,13 @@ export default function AdminBookings() {
                     Current Schedule: {bookingToSchedule.date} at {bookingToSchedule.time} IST
                   </p>
                 )}
+              </div>
+
+              <div className="text-xs text-muted-foreground flex items-center justify-between bg-muted/40 border border-border rounded-md px-3 py-1.5">
+                <span>Reference Timezone: <strong className="text-foreground">IST (Asia/Kolkata, UTC+05:30)</strong></span>
+                <span className="font-mono text-foreground">
+                  Now: {formatDateInIST(getNowInIST().dateStr)} · {formatTime12Hour(getNowInIST().hours, getNowInIST().minutes)} IST
+                </span>
               </div>
 
               <div className="grid grid-cols-2 gap-3">

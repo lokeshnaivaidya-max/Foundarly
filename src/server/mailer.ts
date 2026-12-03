@@ -226,50 +226,87 @@ export function getSmtpConfig(portOverride?: number): SmtpConfig {
 }
 
 /**
- * Returns prioritized Titan SMTP targets:
- * 1. Titan Port 587 (STARTTLS, secure: false, requireTLS: true) [Primary]
- * 2. Titan Port 465 (SSL, secure: true, requireTLS: false) [Fallback]
+ * Returns prioritized SMTP targets with the explicitly configured host and port first:
+ * 1. Configured host + configured port & encryption (e.g., 465 SSL or 587 STARTTLS) [Primary]
+ * 2. Configured host alternate port (587 STARTTLS <-> 465 SSL) [Fallback]
+ * 3. Cross-provider failover (GoDaddy smtpout.secureserver.net <-> Titan smtp.titan.email) [Failover]
  */
 export function getSmtpCandidates(): SmtpServerTarget[] {
   const config = getSmtpConfig();
-  const configuredHost = config.host || 'smtp.titan.email';
+  const configuredHost = (config.host || 'smtp.titan.email').trim();
+  const primaryPort = config.port || 587;
+  const primarySecure = config.secure;
 
-  const targets: SmtpServerTarget[] = [
+  const hostLabel = configuredHost.includes('titan')
+    ? 'Titan'
+    : configuredHost.includes('secureserver')
+      ? 'GoDaddy / Secureserver'
+      : configuredHost;
+
+  const rawTargets: SmtpServerTarget[] = [
     {
-      name: configuredHost.includes('titan') ? 'Titan Port 587 (STARTTLS)' : `${configuredHost} Port 587`,
+      name: `${hostLabel} Port ${primaryPort} (${primarySecure ? 'SSL' : 'STARTTLS'}) [Configured]`,
+      host: configuredHost,
+      port: primaryPort,
+      secure: primarySecure,
+      requireTLS: !primarySecure,
+    },
+  ];
+
+  // Alternate port on the same configured host
+  if (primaryPort !== 587) {
+    rawTargets.push({
+      name: `${hostLabel} Port 587 (STARTTLS)`,
       host: configuredHost,
       port: 587,
       secure: false,
       requireTLS: true,
-    },
-    {
-      name: configuredHost.includes('titan') ? 'Titan Port 465 (SSL)' : `${configuredHost} Port 465`,
+    });
+  }
+  if (primaryPort !== 465) {
+    rawTargets.push({
+      name: `${hostLabel} Port 465 (SSL)`,
       host: configuredHost,
       port: 465,
       secure: true,
       requireTLS: false,
-    },
-  ];
+    });
+  }
 
-  // If configured host is Titan, also include GoDaddy / Secureserver targets as fallback
-  // because DNS records for foundarlybusinessworld.in have MX records pointing to secureserver.net
+  // Cross-host failover for foundarlybusinessworld.in (DNS MX points to secureserver.net / Titan)
   if (configuredHost !== 'smtpout.secureserver.net') {
-    targets.push(
-      {
-        name: 'GoDaddy / Secureserver Port 465 (SSL)',
+    const failoverPorts = primaryPort === 465 ? [465, 587] : [587, 465];
+    for (const p of failoverPorts) {
+      rawTargets.push({
+        name: `GoDaddy / Secureserver Port ${p} (${p === 465 ? 'SSL' : 'STARTTLS'})`,
         host: 'smtpout.secureserver.net',
-        port: 465,
-        secure: true,
-        requireTLS: false,
-      },
-      {
-        name: 'GoDaddy / Secureserver Port 587 (STARTTLS)',
-        host: 'smtpout.secureserver.net',
-        port: 587,
-        secure: false,
-        requireTLS: true,
-      }
-    );
+        port: p,
+        secure: p === 465,
+        requireTLS: p !== 465,
+      });
+    }
+  } else {
+    const failoverPorts = primaryPort === 465 ? [465, 587] : [587, 465];
+    for (const p of failoverPorts) {
+      rawTargets.push({
+        name: `Titan Port ${p} (${p === 465 ? 'SSL' : 'STARTTLS'})`,
+        host: 'smtp.titan.email',
+        port: p,
+        secure: p === 465,
+        requireTLS: p !== 465,
+      });
+    }
+  }
+
+  // Deduplicate by host + port + secure while preserving priority order
+  const seen = new Set<string>();
+  const targets: SmtpServerTarget[] = [];
+  for (const t of rawTargets) {
+    const key = `${t.host.toLowerCase()}:${t.port}:${t.secure}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      targets.push(t);
+    }
   }
 
   return targets;

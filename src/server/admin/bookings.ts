@@ -251,7 +251,14 @@ const OPTIONAL_BOOKING_WORKFLOW_COLUMNS = new Set([
   'schedule_version',
   'consultant_notified_at',
   'consultant_notified_version',
+  'consultant_email_status',
+  'consultant_email_message_id',
+  'consultant_email_error',
   'client_notified_at',
+  'client_notified_version',
+  'client_email_status',
+  'client_email_message_id',
+  'client_email_error',
   'admin_schedule_notes',
   'rejection_reason',
 ]);
@@ -315,6 +322,44 @@ async function getLatestUpiPaymentsMap(supabaseAdminClient: any): Promise<Map<st
   return map;
 }
 
+async function resolveConsultantForBooking(
+  supabaseAdminClient: any,
+  bookingRow: any
+): Promise<any | null> {
+  if (!bookingRow) return null;
+  let consultant = Array.isArray(bookingRow.consultants)
+    ? bookingRow.consultants[0]
+    : bookingRow.consultants;
+
+  if ((!consultant || !consultant.email) && bookingRow.consultant_id) {
+    try {
+      const { data: fetched } = await supabaseAdminClient
+        .from('consultants')
+        .select('id, name, title, email, user_id')
+        .eq('id', bookingRow.consultant_id)
+        .maybeSingle();
+      if (fetched) {
+        consultant = { ...(consultant || {}), ...fetched };
+      }
+    } catch {
+      // Non-fatal fallback
+    }
+  }
+
+  if (consultant && !consultant.email && consultant.user_id && supabaseAdminClient.auth?.admin?.getUserById) {
+    try {
+      const { data: authRes } = await supabaseAdminClient.auth.admin.getUserById(consultant.user_id);
+      if (authRes?.user?.email) {
+        consultant = { ...consultant, email: authRes.user.email };
+      }
+    } catch {
+      // Non-fatal fallback
+    }
+  }
+
+  return consultant || null;
+}
+
 function defaultBuildWorkflowDeps(req: AdminRequestLike, supabaseAdminClient: any): BookingWorkflowDeps {
   const smtpConfig = getSmtpConfig();
   const siteUrl = resolveSiteUrl(req);
@@ -342,9 +387,13 @@ function defaultBuildWorkflowDeps(req: AdminRequestLike, supabaseAdminClient: an
       }
 
       if (!bookingRow) return null;
-      const upiPayment = await getLatestUpiPayment(supabaseAdminClient, id);
+      const [upiPayment, resolvedConsultant] = await Promise.all([
+        getLatestUpiPayment(supabaseAdminClient, id),
+        resolveConsultantForBooking(supabaseAdminClient, bookingRow),
+      ]);
       return {
         ...bookingRow,
+        consultants: resolvedConsultant || bookingRow.consultants || null,
         upi_payment: upiPayment,
       };
     },
@@ -365,9 +414,13 @@ function defaultBuildWorkflowDeps(req: AdminRequestLike, supabaseAdminClient: an
           if (!data) {
             throw new Error(`Booking update failed: booking ${id} was not found or no rows were modified.`);
           }
-          const upiPayment = await getLatestUpiPayment(supabaseAdminClient, id);
+          const [upiPayment, resolvedConsultant] = await Promise.all([
+            getLatestUpiPayment(supabaseAdminClient, id),
+            resolveConsultantForBooking(supabaseAdminClient, data),
+          ]);
           return {
             ...data,
+            consultants: resolvedConsultant || data.consultants || null,
             upi_payment: upiPayment ?? data.upi_payment ?? null,
           };
         }
@@ -565,11 +618,38 @@ export function createAdminBookingsHandler(customDeps?: Partial<AdminBookingsHan
 
         const upiPaymentsMap = await getLatestUpiPaymentsMap(supabaseAdminClient);
 
+        const missingConsultantIds = Array.from(
+          new Set(
+            (bookingsList || [])
+              .filter((b: any) => b?.consultant_id && !b?.consultants)
+              .map((b: any) => String(b.consultant_id))
+          )
+        );
+        const consultantsMap = new Map<string, any>();
+        if (missingConsultantIds.length > 0) {
+          try {
+            const { data: cRows } = await supabaseAdminClient
+              .from('consultants')
+              .select('id, name, title, email, user_id')
+              .in('id', missingConsultantIds);
+            if (Array.isArray(cRows)) {
+              for (const c of cRows) {
+                if (c?.id) consultantsMap.set(String(c.id), c);
+              }
+            }
+          } catch {
+            // Non-fatal fallback
+          }
+        }
+
         let formatted = (bookingsList || []).map((b: any) => ({
           ...b,
           status: (b.status || 'pending').toLowerCase().trim(),
           payment_status: (b.payment_status || 'pending').toLowerCase().trim(),
-          consultants: Array.isArray(b.consultants) ? b.consultants[0] : b.consultants,
+          consultants:
+            (Array.isArray(b.consultants) ? b.consultants[0] : b.consultants) ||
+            consultantsMap.get(String(b.consultant_id)) ||
+            null,
           upi_payment: b.upi_payment ?? upiPaymentsMap.get(b.id) ?? null,
         }));
 
@@ -657,6 +737,12 @@ export function createAdminBookingsHandler(customDeps?: Partial<AdminBookingsHan
       }
 
       if (action === 'resend-schedule-email') {
+        const rawRecipient = typeof body.recipient === 'string' ? body.recipient.trim().toLowerCase() : undefined;
+        const recipient =
+          rawRecipient === 'consultant' || rawRecipient === 'client' || rawRecipient === 'all'
+            ? rawRecipient
+            : undefined;
+
         const includeClient =
           typeof body.includeClient === 'boolean'
             ? body.includeClient
@@ -666,6 +752,7 @@ export function createAdminBookingsHandler(customDeps?: Partial<AdminBookingsHan
 
         const result = await resendScheduleEmailWorkflow(workflowDeps, {
           bookingId: resolvedBookingId,
+          recipient,
           force: Boolean(body.force),
           includeClient,
           consultantOnly: typeof body.consultantOnly === 'boolean' ? body.consultantOnly : undefined,

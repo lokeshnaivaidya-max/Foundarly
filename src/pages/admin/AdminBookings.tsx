@@ -99,6 +99,83 @@ const getConsultantName = (b: any): string => {
   return b?.consultants?.name || 'N/A';
 };
 
+const formatIstTimestamp = (iso?: string | null): string | null => {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return null;
+  return (
+    d.toLocaleString('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    }) + ' IST'
+  );
+};
+
+interface RecipientDeliveryState {
+  status: 'sent' | 'failed' | 'pending';
+  timestamp: string | null;
+  messageId: string | null;
+  error: string | null;
+}
+
+const getRecipientDeliveryState = (
+  b: any,
+  role: 'consultant' | 'client'
+): RecipientDeliveryState => {
+  const currentVersion = Number(b?.schedule_version || 1);
+  if (role === 'consultant') {
+    const explicitStatus = (b?.consultant_email_status || '').toLowerCase().trim();
+    const notifiedVersion = Number(b?.consultant_notified_version || 0);
+    const delivered =
+      Boolean(
+        b?.consultant_notified_at &&
+          (b?.consultant_notified_version == null || notifiedVersion >= currentVersion)
+      ) && explicitStatus !== 'failed';
+    const status: 'sent' | 'failed' | 'pending' = delivered
+      ? 'sent'
+      : explicitStatus === 'failed'
+        ? 'failed'
+        : 'pending';
+    return {
+      status,
+      timestamp: delivered ? b?.consultant_notified_at || null : null,
+      messageId: b?.consultant_email_message_id || null,
+      error: b?.consultant_email_error || null,
+    };
+  }
+
+  const explicitStatus = (b?.client_email_status || '').toLowerCase().trim();
+  const notifiedVersion = Number(b?.client_notified_version || 0);
+  const scheduledMs = b?.scheduled_at ? new Date(b.scheduled_at).getTime() : 0;
+  const clientNotifiedMs = b?.client_notified_at ? new Date(b.client_notified_at).getTime() : 0;
+  const legacyDelivered = Boolean(
+    b?.client_notified_at &&
+      Number.isFinite(clientNotifiedMs) &&
+      clientNotifiedMs > 0 &&
+      (!scheduledMs || !Number.isFinite(scheduledMs) || clientNotifiedMs >= scheduledMs)
+  );
+  const versionDelivered = Boolean(
+    b?.client_notified_at && notifiedVersion >= currentVersion && currentVersion > 0
+  );
+  const delivered = (versionDelivered || legacyDelivered) && explicitStatus !== 'failed';
+  const status: 'sent' | 'failed' | 'pending' = delivered
+    ? 'sent'
+    : explicitStatus === 'failed'
+      ? 'failed'
+      : 'pending';
+
+  return {
+    status,
+    timestamp: delivered ? b?.client_notified_at || null : null,
+    messageId: b?.client_email_message_id || null,
+    error: b?.client_email_error || null,
+  };
+};
+
 export default function AdminBookings() {
   const { formatPrice } = useCurrency();
   const { isSuperAdmin } = useAuth();
@@ -113,7 +190,7 @@ export default function AdminBookings() {
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [sendingEmailId, setSendingEmailId] = useState<string | null>(null);
+  const [sendingEmailTarget, setSendingEmailTarget] = useState<string | null>(null);
   const [approvingId, setApprovingId] = useState<string | null>(null);
   const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
   const [selectedPayment, setSelectedPayment] = useState<any | null>(null);
@@ -527,30 +604,33 @@ export default function AdminBookings() {
     });
   };
 
-  const sendBookingEmail = async (bookingId: string) => {
-    setSendingEmailId(bookingId);
+  const sendBookingEmail = async (
+    bookingId: string,
+    recipient: 'consultant' | 'client' | 'all' = 'all'
+  ) => {
+    const targetKey = `${bookingId}:${recipient}`;
+    if (sendingEmailTarget) return;
+    setSendingEmailTarget(targetKey);
     try {
       const result = await bookingsService.resendScheduleEmail(bookingId, {
-        includeClient: true,
+        recipient,
         force: false,
       });
+
+      const ed = result.emailDelivery;
       if (!result.success) {
         console.warn("Email sending failed:", result.error);
         toast.error(result.error || "Failed to send schedule email. Please check email service configuration.");
-        return;
-      }
-
-      const ed = result.emailDelivery;
-      if (result.idempotent) {
-        toast.info(result.message || "Schedule notifications were already delivered for the current schedule.");
+      } else if (result.idempotent) {
+        toast.info(result.message || "Schedule notification was already delivered for the current schedule.");
       } else if (ed?.consultantSent && ed?.clientSent) {
-        toast.success("Schedule notification emails sent to both consultant and client!");
+        toast.success("Schedule notification emails delivered to both consultant and client!");
       } else if (ed?.consultantError || ed?.clientError) {
-        toast.warning(result.message || "Schedule email partially sent; please retry for the failed recipient.", {
+        toast.warning(result.message || "Schedule email partially delivered; retry the failed recipient.", {
           duration: 8000,
         });
       } else {
-        toast.success(result.message || "Schedule notification email sent!");
+        toast.success(result.message || "Schedule notification email delivered!");
       }
 
       await loadBookings();
@@ -558,7 +638,7 @@ export default function AdminBookings() {
       console.error('Email error:', error);
       toast.error(error?.message || "Failed to send schedule email.");
     } finally {
-      setSendingEmailId(null);
+      setSendingEmailTarget(null);
     }
   };
 
@@ -981,7 +1061,7 @@ export default function AdminBookings() {
                 <TableHead className="text-xs px-3 py-3.5 whitespace-nowrap">Meeting Room</TableHead>
                 <TableHead className="text-xs px-3 py-3.5 whitespace-nowrap">Payment</TableHead>
                 <TableHead className="text-xs px-3 py-3.5 whitespace-nowrap">Status</TableHead>
-                <TableHead className="text-xs px-3 py-3.5 text-center whitespace-nowrap">Email</TableHead>
+                <TableHead className="text-xs px-3 py-3.5 text-left whitespace-nowrap">Email Delivery</TableHead>
                 <TableHead className="sticky right-0 z-30 bg-card text-xs px-3 py-3.5 text-right whitespace-nowrap border-l border-b border-border shadow-[-4px_0_8px_-2px_rgba(0,0,0,0.06)] dark:shadow-[-4px_0_12px_-2px_rgba(0,0,0,0.3)] min-w-[270px] w-[270px]">Actions</TableHead>
               </TableRow>
             </TableHeader>
@@ -1121,67 +1201,113 @@ export default function AdminBookings() {
                         {statusLabel}
                       </Badge>
                     </TableCell>
-                    <TableCell className="text-center px-3 py-3 whitespace-nowrap">
+                    <TableCell className="px-3 py-3 whitespace-nowrap">
                       {isScheduledOrCompleted && scheduledDateReady ? (() => {
-                        const currentVersion = Number(b.schedule_version || 1);
-                        const consultantNotified = Boolean(
-                          b.consultant_notified_at &&
-                          (b.consultant_notified_version == null || Number(b.consultant_notified_version) >= currentVersion)
-                        );
-                        const scheduledMs = b.scheduled_at ? new Date(b.scheduled_at).getTime() : 0;
-                        const clientNotifiedMs = b.client_notified_at ? new Date(b.client_notified_at).getTime() : 0;
-                        const clientNotified = Boolean(
-                          b.client_notified_at &&
-                          Number.isFinite(clientNotifiedMs) &&
-                          clientNotifiedMs > 0 &&
-                          (!scheduledMs || !Number.isFinite(scheduledMs) || clientNotifiedMs >= scheduledMs)
-                        );
-                        const allNotified = consultantNotified && clientNotified;
+                        const consultantState = getRecipientDeliveryState(b, 'consultant');
+                        const clientState = getRecipientDeliveryState(b, 'client');
+                        const bothMissing = consultantState.status !== 'sent' && clientState.status !== 'sent';
+                        const isAnySending = Boolean(sendingEmailTarget?.startsWith(`${b.id}:`));
+
+                        const badgeStyle = (status: 'sent' | 'failed' | 'pending') =>
+                          status === 'sent'
+                            ? 'bg-green-500/15 text-green-600 border-green-500/30'
+                            : status === 'failed'
+                              ? 'bg-destructive/15 text-destructive border-destructive/30'
+                              : 'bg-amber-500/15 text-amber-600 border-amber-500/30';
+
+                        const statusWord = (status: 'sent' | 'failed' | 'pending') =>
+                          status === 'sent' ? 'Sent' : status === 'failed' ? 'Failed' : 'Pending';
+
+                        const buildTooltip = (label: string, st: RecipientDeliveryState) => {
+                          const ts = formatIstTimestamp(st.timestamp);
+                          const parts = [`${label}: ${statusWord(st.status)}`];
+                          if (ts) parts.push(`Time: ${ts}`);
+                          if (st.messageId) parts.push(`ID: ${st.messageId}`);
+                          if (st.error) parts.push(`Error: ${st.error}`);
+                          return parts.join(' | ');
+                        };
 
                         return (
-                          <div className="flex flex-col items-center gap-1">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className={`text-xs h-8 w-8 p-0 ${
-                                allNotified
-                                  ? "text-green-600 hover:text-green-700 hover:bg-green-50"
-                                  : "text-amber-600 hover:text-amber-700 hover:bg-amber-50"
-                              }`}
-                              onClick={() => sendBookingEmail(b.id)}
-                              disabled={sendingEmailId === b.id}
-                              title={
-                                allNotified
-                                  ? "Both consultant and client notified for this schedule"
-                                  : "Retry missing schedule notification email"
-                              }
-                            >
-                              {sendingEmailId === b.id ? (
-                                <span className="w-3 h-3 border-2 border-green-600/30 border-t-green-600 rounded-full animate-spin" />
-                              ) : (
-                                <Mail className="h-4 w-4" />
-                              )}
-                            </Button>
-                            {allNotified ? (
+                          <div className="flex flex-col gap-1.5 min-w-[185px]">
+                            {/* Consultant delivery row */}
+                            <div className="flex items-center justify-between gap-2 text-[11px]">
                               <span
-                                className="text-[10px] text-green-600 font-medium"
-                                title={`Consultant & client notified`}
+                                className="inline-flex items-center gap-1"
+                                title={buildTooltip('Consultant', consultantState)}
                               >
-                                Notified
+                                <span className="text-muted-foreground font-medium">Consultant:</span>
+                                <span
+                                  className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${badgeStyle(consultantState.status)}`}
+                                >
+                                  {statusWord(consultantState.status)}
+                                </span>
                               </span>
-                            ) : (
+                              {consultantState.status !== 'sent' ? (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-5 px-1.5 text-[10px] border-amber-500/40 text-amber-600 hover:bg-amber-500/10"
+                                  onClick={() => sendBookingEmail(b.id, 'consultant')}
+                                  disabled={isAnySending}
+                                  title={consultantState.error || "Send schedule email to consultant"}
+                                >
+                                  {sendingEmailTarget === `${b.id}:consultant` ? "..." : "Retry"}
+                                </Button>
+                              ) : consultantState.timestamp ? (
+                                <span
+                                  className="text-[10px] text-muted-foreground truncate max-w-[80px]"
+                                  title={buildTooltip('Consultant', consultantState)}
+                                >
+                                  {formatIstTimestamp(consultantState.timestamp)}
+                                </span>
+                              ) : null}
+                            </div>
+
+                            {/* Client delivery row */}
+                            <div className="flex items-center justify-between gap-2 text-[11px]">
                               <span
-                                className="text-[10px] text-amber-600 font-medium"
-                                title={
-                                  !consultantNotified && !clientNotified
-                                    ? "Neither party notified yet"
-                                    : !consultantNotified
-                                      ? "Consultant notification pending"
-                                      : "Client notification pending"
-                                }
+                                className="inline-flex items-center gap-1"
+                                title={buildTooltip('Client', clientState)}
                               >
-                                {consultantNotified || clientNotified ? "Retry Partial" : "Resend"}
+                                <span className="text-muted-foreground font-medium">Client:</span>
+                                <span
+                                  className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${badgeStyle(clientState.status)}`}
+                                >
+                                  {statusWord(clientState.status)}
+                                </span>
                               </span>
+                              {clientState.status !== 'sent' ? (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-5 px-1.5 text-[10px] border-amber-500/40 text-amber-600 hover:bg-amber-500/10"
+                                  onClick={() => sendBookingEmail(b.id, 'client')}
+                                  disabled={isAnySending}
+                                  title={clientState.error || "Send schedule email to client"}
+                                >
+                                  {sendingEmailTarget === `${b.id}:client` ? "..." : "Retry"}
+                                </Button>
+                              ) : clientState.timestamp ? (
+                                <span
+                                  className="text-[10px] text-muted-foreground truncate max-w-[80px]"
+                                  title={buildTooltip('Client', clientState)}
+                                >
+                                  {formatIstTimestamp(clientState.timestamp)}
+                                </span>
+                              ) : null}
+                            </div>
+
+                            {bothMissing && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-5 px-1.5 text-[10px] text-amber-600 hover:bg-amber-500/10 justify-start"
+                                onClick={() => sendBookingEmail(b.id, 'all')}
+                                disabled={isAnySending}
+                              >
+                                <Mail className="h-3 w-3 mr-1" />
+                                {sendingEmailTarget === `${b.id}:all` ? "Retrying Both..." : "Retry Missing Both"}
+                              </Button>
                             )}
                           </div>
                         );

@@ -49,6 +49,7 @@ import {
   EmailPaymentConfirmationData,
 } from "./src/utils/emailTemplates.js";
 import { sendEmail, verifySmtpConnection, getSmtpConfig, getSmtpAuditInfo } from "./src/server/mailer.js";
+import { createMyBookingsHandler } from "./src/server/myBookings.js";
 import { createClient } from "@supabase/supabase-js";
 import {
   calculateRejoinEligibility,
@@ -2707,65 +2708,23 @@ async function startServer() {
     }
   });
 
-  // Client Bookings API: authoritative endpoint to load user bookings bypassing RLS restrictions
-  app.get("/api/my-bookings", async (req, res) => {
-    const auth = await authenticateSessionUser(req);
-    if (!auth.user) {
-      return res.status(auth.status || 401).json({ success: false, error: "Authentication required.", bookings: [] });
-    }
-
-    const user = auth.user;
-    const userEmail = (user.email || "").toLowerCase().trim();
-
-    try {
-      let query = supabaseAdminClient
-        .from("bookings")
-        .select(`
-          *,
-          consultants (
-            name,
-            title,
-            image_url,
-            gender
-          )
-        `);
-
-      if (userEmail) {
-        query = query.or(`user_id.eq.${user.id},email.ilike.${userEmail}`);
-      } else {
-        query = query.eq("user_id", user.id);
+  // Client Bookings API: authoritative endpoint shared between Express and Vercel
+  const myBookingsHandler = createMyBookingsHandler({
+    getServiceClient: () => (hasServiceRoleKey ? supabaseAdminClient : null),
+    authenticateUser: async (reqLike) => {
+      const auth = await authenticateSessionUser(reqLike as any);
+      if (!auth.user) {
+        return {
+          ok: false,
+          status: auth.status || 401,
+          error: "Authentication required.",
+          code: "UNAUTHENTICATED",
+        };
       }
-
-      const { data: bookings, error: bErr } = await query.order("created_at", { ascending: false });
-
-      if (bErr) {
-        // Fallback to flat select if relation error
-        const { data: flatBookings } = await supabaseAdminClient
-          .from("bookings")
-          .select("*")
-          .or(`user_id.eq.${user.id},email.ilike.${userEmail}`)
-          .order("created_at", { ascending: false });
-
-        return res.json({
-          success: true,
-          bookings: flatBookings || [],
-        });
-      }
-
-      const formatted = (bookings || []).map((b: any) => ({
-        ...b,
-        consultants: Array.isArray(b.consultants) ? b.consultants[0] : b.consultants,
-      }));
-
-      return res.json({
-        success: true,
-        bookings: formatted,
-      });
-    } catch (err: any) {
-      console.error("[Client Bookings API] Error fetching bookings:", err);
-      return res.status(500).json({ success: false, error: "Failed to fetch bookings.", bookings: [] });
-    }
+      return { ok: true, user: auth.user };
+    },
   });
+  app.get("/api/my-bookings", (req, res) => myBookingsHandler(req as any, res as any));
 
   // Admin Consultants API: high-speed cached endpoint for admin dashboard
   app.get("/api/admin/consultants", requireAdminAuth, async (req, res) => {

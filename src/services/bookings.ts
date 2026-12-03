@@ -161,81 +161,171 @@ export const bookingsService = {
       throw new Error('Invalid user ID');
     }
 
-    console.log('[BookingsService.getByUserId] Fetching bookings for user ID:', userId, 'email:', maskEmail(email));
+    const cleanEmail = (email || '').trim().toLowerCase();
+    console.log('[BookingsService.getByUserId] Fetching bookings for user ID:', userId, 'email:', maskEmail(cleanEmail));
 
-    // 1. Try authoritative server endpoint first (bypasses RLS issues)
+    // 1. Authoritative server endpoint first (bypasses RLS issues and attaches consultants + UPI status)
+    let fallbackAllowed = false;
     try {
       const session = (await supabase.auth.getSession()).data.session;
-      if (session?.access_token) {
+      const token = session?.access_token;
+      if (token) {
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 6000);
-        const res = await fetch('/api/my-bookings', {
-          headers: {
-            Authorization: `Bearer ${session.access_token}`,
-          },
-          signal: controller.signal,
-        });
-        clearTimeout(timeoutId);
-        if (res.ok) {
+        const timeoutId = setTimeout(() => controller.abort(), 10000);
+        try {
+          const res = await fetch('/api/my-bookings', {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+            signal: controller.signal,
+          });
           const json = await res.json().catch(() => null);
-          if (json?.success && Array.isArray(json?.bookings)) {
+
+          if (res.status === 401 || res.status === 403) {
+            throw new Error(json?.error || 'Your session has expired. Please sign in again.');
+          }
+
+          if (res.ok && json?.success && Array.isArray(json?.bookings)) {
             return json.bookings;
           }
+
+          if (res.status >= 500 || res.status === 404) {
+            fallbackAllowed = true;
+            console.warn('[BookingsService.getByUserId] /api/my-bookings unavailable, trying direct Supabase fallback:', res.status, json?.error);
+          } else {
+            throw new Error(json?.error || `Unable to load your bookings (status ${res.status}).`);
+          }
+        } finally {
+          clearTimeout(timeoutId);
         }
+      } else {
+        fallbackAllowed = true;
       }
-    } catch (apiErr) {
-      console.warn('[BookingsService.getByUserId] /api/my-bookings check error, trying Supabase direct:', apiErr);
+    } catch (apiErr: any) {
+      if (apiErr?.message?.includes('session') || apiErr?.message?.includes('Unable to load your bookings')) {
+        throw apiErr;
+      }
+      fallbackAllowed = true;
+      console.warn('[BookingsService.getByUserId] /api/my-bookings network/timeout error, trying direct Supabase fallback:', apiErr);
     }
 
-    // 2. Direct Supabase query fallback
-    try {
-      const { data: byUserId, error: err1 } = await supabase
+    if (!fallbackAllowed) {
+      throw new Error('Failed to load your bookings from the server. Please retry.');
+    }
+
+    // 2. Direct Supabase query fallback (strictly scoped to user_id and case-insensitive email)
+    const selectWithConsultant = `
+      *,
+      consultants (
+        id,
+        name,
+        title,
+        image_url,
+        gender
+      )
+    `;
+
+    let { data: byUserId, error: err1 } = await supabase
+      .from('bookings')
+      .select(selectWithConsultant)
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false });
+
+    if (err1 && (err1.message || '').toLowerCase().includes('consultants')) {
+      const flatRes = await supabase
         .from('bookings')
-        .select(`
-          *,
-          consultants (
-            name,
-            title,
-            image_url,
-            gender
-          )
-        `)
+        .select('*')
         .eq('user_id', userId)
         .order('created_at', { ascending: false });
-
-      let byEmail: any[] = [];
-      if (email) {
-        const { data: emailData } = await supabase
-          .from('bookings')
-          .select(`
-            *,
-            consultants (
-              name,
-              title,
-              image_url,
-              gender
-            )
-          `)
-          .eq('email', email.toLowerCase().trim())
-          .order('created_at', { ascending: false });
-        byEmail = emailData || [];
-      }
-
-      if (err1 && !byEmail.length) {
-        console.error('[BookingsService.getByUserId] Supabase error:', err1);
-      }
-
-      const map = new Map<string, any>();
-      (byUserId || []).forEach(b => map.set(b.id, b));
-      byEmail.forEach(b => map.set(b.id, b));
-
-      return Array.from(map.values()).sort((a, b) => 
-        new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-      );
-    } catch (dbErr) {
-      console.warn('[BookingsService.getByUserId] Direct query error:', dbErr);
-      return [];
+      byUserId = flatRes.data as any;
+      err1 = flatRes.error;
     }
+
+    let byEmail: any[] = [];
+    let err2: any = null;
+    if (cleanEmail) {
+      let emailRes = await supabase
+        .from('bookings')
+        .select(selectWithConsultant)
+        .ilike('email', cleanEmail)
+        .order('created_at', { ascending: false });
+
+      if (emailRes.error && (emailRes.error.message || '').toLowerCase().includes('consultants')) {
+        emailRes = await supabase
+          .from('bookings')
+          .select('*')
+          .ilike('email', cleanEmail)
+          .order('created_at', { ascending: false }) as any;
+      }
+      byEmail = emailRes.data || [];
+      err2 = emailRes.error;
+    }
+
+    if (err1 && (!cleanEmail || err2)) {
+      console.error('[BookingsService.getByUserId] Supabase fallback failed:', err1, err2);
+      throw new Error(err1.message || err2?.message || 'Unable to load bookings. Please try again.');
+    }
+
+    const map = new Map<string, any>();
+    (byUserId || []).forEach(b => map.set(b.id, b));
+    (byEmail || []).forEach(b => map.set(b.id, b));
+
+    let merged = Array.from(map.values()).map((b: any) => ({
+      ...b,
+      consultants: Array.isArray(b.consultants) ? (b.consultants[0] || null) : (b.consultants || null),
+    }));
+
+    // Enrich missing consultants metadata cleanly if relation join was skipped
+    const missingConsultantIds = Array.from(
+      new Set(merged.filter(b => b.consultant_id && !b.consultants).map(b => b.consultant_id))
+    );
+    if (missingConsultantIds.length > 0) {
+      try {
+        const { data: consultants } = await supabase
+          .from('consultants')
+          .select('id, name, title, image_url, gender')
+          .in('id', missingConsultantIds);
+        if (Array.isArray(consultants)) {
+          const cMap = new Map(consultants.map((c: any) => [c.id, c]));
+          merged = merged.map(b => ({
+            ...b,
+            consultants: b.consultants || cMap.get(b.consultant_id) || null,
+          }));
+        }
+      } catch {
+        // Non-fatal
+      }
+    }
+
+    // Attach latest UPI payment status if accessible via RLS
+    const bookingIds = merged.map(b => b.id).filter(Boolean);
+    if (bookingIds.length > 0) {
+      try {
+        const { data: payments } = await supabase
+          .from('upi_payments')
+          .select('id, booking_id, status, transaction_id, payment_amount, verified_at, created_at')
+          .in('booking_id', bookingIds)
+          .order('created_at', { ascending: false });
+        if (Array.isArray(payments)) {
+          const pMap = new Map<string, any>();
+          for (const p of payments) {
+            if (p?.booking_id && !pMap.has(p.booking_id)) {
+              pMap.set(p.booking_id, p);
+            }
+          }
+          merged = merged.map(b => ({
+            ...b,
+            upi_payment: b.upi_payment ?? pMap.get(b.id) ?? null,
+          }));
+        }
+      } catch {
+        // Non-fatal
+      }
+    }
+
+    return merged.sort((a, b) =>
+      new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    );
   },
 
   async create(booking: BookingInsert) {
@@ -374,15 +464,18 @@ export const bookingsService = {
 
     console.log('[BookingsService.create] First insert result error:', error);
 
-    // If failed due to ANY constraint/policy error with user_id, retry with user_id = null
-    if (error && sanitizedBooking.user_id) {
-      console.warn('[BookingsService.create] Insert failed with user_id:', sanitizedBooking.user_id, 'Error:', error, '. Retrying insert with user_id = null...');
+    // Retry with user_id = null ONLY on a foreign-key constraint violation for user_id
+    if (
+      error &&
+      sanitizedBooking.user_id &&
+      (error.code === '23503' || (error.message || '').toLowerCase().includes('user_id'))
+    ) {
+      console.warn('[BookingsService.create] Insert hit user_id FK constraint, retrying with user_id = null:', error.message);
       sanitizedBooking.user_id = null;
       const retryResult = await supabase
         .from('bookings')
         .insert(sanitizedBooking);
       error = retryResult.error;
-      console.log('[BookingsService.create] Retry insert result error:', error);
     }
 
     if (error) {
@@ -755,11 +848,16 @@ export const bookingsService = {
   },
 
   /**
-   * Admin Step 3 (Recovery): Safely resend scheduled email(s) if previous SMTP attempt failed.
+   * Admin Step 3 (Recovery): Safely resend scheduled email(s) for a specific recipient or missing parties.
    */
   async resendScheduleEmail(
     bookingId: string,
-    options?: { force?: boolean; includeClient?: boolean; consultantOnly?: boolean }
+    options?: {
+      recipient?: 'consultant' | 'client' | 'all';
+      force?: boolean;
+      includeClient?: boolean;
+      consultantOnly?: boolean;
+    }
   ): Promise<{
     success: boolean;
     booking?: any;
@@ -770,10 +868,12 @@ export const bookingsService = {
     emailDelivery?: {
       configured?: boolean;
       consultantSent?: boolean;
+      consultantStatus?: 'sent' | 'failed' | 'pending' | 'skipped';
       consultantSkipped?: boolean;
       consultantMessageId?: string | null;
       consultantError?: string;
       clientSent?: boolean;
+      clientStatus?: 'sent' | 'failed' | 'pending' | 'skipped';
       clientSkipped?: boolean;
       clientMessageId?: string | null;
       clientError?: string;
@@ -790,9 +890,13 @@ export const bookingsService = {
     }
 
     const resolvedIncludeClient =
-      options?.consultantOnly !== undefined
-        ? !options.consultantOnly
-        : (options?.includeClient ?? true);
+      options?.recipient === 'client' || options?.recipient === 'all'
+        ? true
+        : options?.recipient === 'consultant'
+          ? false
+          : options?.consultantOnly !== undefined
+            ? !options.consultantOnly
+            : (options?.includeClient ?? true);
 
     try {
       const res = await fetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}/resend-schedule-email`, {
@@ -802,6 +906,7 @@ export const bookingsService = {
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
+          ...(options?.recipient ? { recipient: options.recipient } : {}),
           force: Boolean(options?.force),
           includeClient: resolvedIncludeClient,
           ...(options?.consultantOnly !== undefined ? { consultantOnly: options.consultantOnly } : {}),

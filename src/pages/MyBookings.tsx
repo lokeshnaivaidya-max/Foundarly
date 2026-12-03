@@ -27,7 +27,8 @@ import {
   getBookingStatusLabel,
   hasConfirmedSchedule,
 } from "@/utils/bookingLifecycle";
-import { parseBookingDateTime } from "@/utils/timeSlots";
+import { categorizeClientBookings } from "@/utils/clientBookingsView";
+import { parseBookingDateTime, formatDateInIST } from "@/utils/timeSlots";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -44,6 +45,8 @@ interface Booking {
   message: string | null; status: "pending" | "pending_approval" | "approved_awaiting_schedule" | "scheduled" | "confirmed" | "completed" | "rejected" | "cancelled";
   payment_status: "pending" | "paid" | "refunded" | "rejected"; session_duration: number | null;
   session_price: number | null; meeting_room_id: string | null; created_at: string;
+  rejection_reason?: string | null;
+  upi_payment?: { id: string; status?: string; transaction_id?: string } | null;
   consultants?: { name: string; title: string };
   reschedule_status?: string;
   reschedule_requested_by?: string | null;
@@ -109,7 +112,7 @@ function BookingCard({ booking, index, onRetry, onCancel, onRemove, onReschedule
     rejected: "bg-destructive/15 text-destructive border-destructive/30",
   };
 
-  const formatDate = (d: string) => new Date(d).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
+  const formatDate = (d: string) => formatDateInIST(d);
 
   const consultantObj = Array.isArray(booking?.consultants) ? (booking.consultants[0] as any) : booking?.consultants;
   const consultantName = consultantObj?.name || "Consultant";
@@ -193,6 +196,19 @@ function BookingCard({ booking, index, onRetry, onCancel, onRemove, onReschedule
             </p>
             <p className="text-muted-foreground">
               Your private video room opens automatically 5 minutes before the scheduled start time.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Rejection Notice */}
+      {canonicalStatus === "rejected" && (
+        <div className="mx-6 mb-4 p-3.5 bg-destructive/10 border border-destructive/30 rounded-xl flex items-start gap-2.5 text-xs">
+          <AlertCircle className="h-4 w-4 text-destructive shrink-0 mt-0.5" />
+          <div className="space-y-0.5">
+            <p className="font-semibold text-destructive">Booking Rejected</p>
+            <p className="text-muted-foreground leading-relaxed">
+              {booking.rejection_reason || "Payment verification failed or the booking could not be approved. Please contact support if you need assistance."}
             </p>
           </div>
         </div>
@@ -479,7 +495,7 @@ function BookingCard({ booking, index, onRetry, onCancel, onRemove, onReschedule
               </>
             );
           })()}
-          {booking.status === "completed" && (
+          {canonicalStatus === "completed" && (
             <Link to={`/review/${booking.id}`}>
               <Button size="sm" variant="outline" className="gap-2 text-xs">
                 <Star className="h-3.5 w-3.5 text-primary" /> Leave Review
@@ -487,7 +503,7 @@ function BookingCard({ booking, index, onRetry, onCancel, onRemove, onReschedule
             </Link>
           )}
           {/* Remove cancelled bookings */}
-          {booking.status === "cancelled" && (
+          {canonicalStatus === "cancelled" && (
             <Button size="sm" variant="ghost"
               className="text-xs text-destructive hover:bg-destructive/10 gap-1.5"
               onClick={() => onRemove(booking.id)}>
@@ -506,6 +522,8 @@ export default function MyBookingsPage() {
   const navigate = useNavigate();
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [loading, setLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const [cancelId, setCancelId] = useState<string | null>(null);
   const [removeId, setRemoveId] = useState<string | null>(null);
@@ -623,23 +641,28 @@ export default function MyBookingsPage() {
     }
   };
 
-  const loadBookings = async () => {
+  const loadBookings = async (manualRefresh = false) => {
     if (!user) {
       setLoading(false);
       return;
     }
+    if (manualRefresh) {
+      setIsRefreshing(true);
+    } else {
+      setLoading(true);
+    }
+    setLoadError(null);
     try {
-      const bookingsPromise = bookingsService.getByUserId(user.id, user.email);
-      const timeoutPromise = new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 4500));
-      const res = await Promise.race([bookingsPromise, timeoutPromise]);
-      setBookings(res || []);
-      // Non-blocking load of follow ups
+      const res = await bookingsService.getByUserId(user.id, user.email);
+      setBookings(Array.isArray(res) ? res : []);
+      // Non-blocking load of follow-ups
       loadFollowUps().catch(() => {});
-    } catch (e) {
+    } catch (e: any) {
       console.error("Error loading user bookings:", e);
-      setBookings([]);
+      setLoadError(e?.message || "Unable to load your bookings right now. Please try again.");
     } finally {
       setLoading(false);
+      setIsRefreshing(false);
     }
   };
 
@@ -897,12 +920,12 @@ export default function MyBookingsPage() {
             Track your consultation sessions and their status.
           </motion.p>
 
-          {/* Join with Meeting ID button */}
+          {/* Header actions */}
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.6, delay: 0.7 }}
-            className="mt-6"
+            className="mt-6 flex flex-wrap items-center gap-3"
           >
             <Button
               variant="outline"
@@ -912,6 +935,15 @@ export default function MyBookingsPage() {
               <LogIn className="h-4 w-4" />
               Join with Meeting ID
             </Button>
+            <Button
+              variant="outline"
+              onClick={() => loadBookings(true)}
+              disabled={isRefreshing}
+              className="gap-2 border-primary/30 hover:bg-primary/5"
+            >
+              <RefreshCw className={`h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} />
+              {isRefreshing ? "Refreshing..." : "Refresh Bookings"}
+            </Button>
           </motion.div>
         </div>
       </section>
@@ -920,7 +952,21 @@ export default function MyBookingsPage() {
       <section className="py-16 bg-background relative">
         <div className="absolute top-0 right-0 w-[400px] h-[400px] rounded-full bg-primary/3 blur-[100px] pointer-events-none" />
         <div className="container mx-auto px-6 max-w-4xl relative z-10">
-          {bookings.length === 0 ? (
+          {loadError ? (
+            <div className="bg-destructive/10 border border-destructive/30 rounded-2xl p-8 text-center space-y-4">
+              <div className="w-12 h-12 rounded-xl bg-destructive/15 flex items-center justify-center mx-auto">
+                <AlertCircle className="h-6 w-6 text-destructive" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="font-display text-lg font-bold text-foreground">Unable to Load Bookings</h3>
+                <p className="text-sm text-muted-foreground max-w-md mx-auto">{loadError}</p>
+              </div>
+              <Button onClick={() => loadBookings(true)} disabled={isRefreshing} className="gap-2">
+                <RefreshCw className={`h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} />
+                Retry
+              </Button>
+            </div>
+          ) : bookings.length === 0 ? (
             <div className="space-y-6">
               {/* Onboarding Guide for New Users */}
               <motion.div
@@ -981,20 +1027,109 @@ export default function MyBookingsPage() {
                 <Button onClick={() => navigate("/booking")} className="glow-gold-sm">Book Your First Session</Button>
               </motion.div>
             </div>
-          ) : (
-            <div className="space-y-5">
-              {bookings.map((booking, i) => (
-                <BookingCard key={booking.id} booking={booking} index={i}
-                  onRetry={handleRetryPayment} onCancel={setCancelId} onRemove={setRemoveId}
-                  onReschedule={openRescheduleDialog}
-                  onRequestFollowUp={openFollowUpDialog}
-                  onRespondFollowUp={handleRespondFollowUp}
-                  followUp={followUps[booking.id]}
-                  isResponding={respondingFollowUpId === followUps[booking.id]?.id}
-                  retryingId={retryingId} formatPrice={formatPrice} navigate={navigate} />
-              ))}
-            </div>
-          )}
+          ) : (() => {
+            const { active: activeBookings, past: pastBookings, history: historyBookings } = categorizeClientBookings(bookings);
+            return (
+              <div className="space-y-10">
+                {/* Active Bookings */}
+                <section aria-label="Active Bookings" className="space-y-4">
+                  <div className="flex items-center justify-between border-b border-border/70 pb-3">
+                    <div>
+                      <h2 className="font-display text-2xl font-bold text-foreground">Active Bookings</h2>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        Pending admin approval, awaiting schedule, and scheduled upcoming consultations.
+                      </p>
+                    </div>
+                    <Badge variant="outline" className="text-xs border-primary/30 text-primary">
+                      {activeBookings.length}
+                    </Badge>
+                  </div>
+                  {activeBookings.length === 0 ? (
+                    <div className="bg-gradient-card border border-border rounded-2xl p-8 text-center space-y-3">
+                      <p className="text-sm font-medium text-foreground">No Active Bookings</p>
+                      <p className="text-xs text-muted-foreground">
+                        Ready for another session? Book a consultation anytime.
+                      </p>
+                      <Button size="sm" onClick={() => navigate("/booking")} className="glow-gold-sm">
+                        Book a Session
+                      </Button>
+                    </div>
+                  ) : (
+                    <div className="space-y-5">
+                      {activeBookings.map((booking, i) => (
+                        <BookingCard key={booking.id} booking={booking} index={i}
+                          onRetry={handleRetryPayment} onCancel={setCancelId} onRemove={setRemoveId}
+                          onReschedule={openRescheduleDialog}
+                          onRequestFollowUp={openFollowUpDialog}
+                          onRespondFollowUp={handleRespondFollowUp}
+                          followUp={followUps[booking.id]}
+                          isResponding={respondingFollowUpId === followUps[booking.id]?.id}
+                          retryingId={retryingId} formatPrice={formatPrice} navigate={navigate} />
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                {/* Past Bookings (Completed) */}
+                {pastBookings.length > 0 && (
+                  <section aria-label="Past Bookings" className="space-y-4">
+                    <div className="flex items-center justify-between border-b border-border/70 pb-3">
+                      <div>
+                        <h2 className="font-display text-2xl font-bold text-foreground">Past Bookings</h2>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          Completed consultations remain here permanently for follow-ups and reviews.
+                        </p>
+                      </div>
+                      <Badge variant="outline" className="text-xs border-green-500/30 text-green-500">
+                        {pastBookings.length}
+                      </Badge>
+                    </div>
+                    <div className="space-y-5">
+                      {pastBookings.map((booking, i) => (
+                        <BookingCard key={booking.id} booking={booking} index={i}
+                          onRetry={handleRetryPayment} onCancel={setCancelId} onRemove={setRemoveId}
+                          onReschedule={openRescheduleDialog}
+                          onRequestFollowUp={openFollowUpDialog}
+                          onRespondFollowUp={handleRespondFollowUp}
+                          followUp={followUps[booking.id]}
+                          isResponding={respondingFollowUpId === followUps[booking.id]?.id}
+                          retryingId={retryingId} formatPrice={formatPrice} navigate={navigate} />
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                {/* Rejected & Cancelled History */}
+                {historyBookings.length > 0 && (
+                  <section aria-label="Rejected and Cancelled Bookings" className="space-y-4">
+                    <div className="flex items-center justify-between border-b border-border/70 pb-3">
+                      <div>
+                        <h2 className="font-display text-xl font-bold text-foreground">Rejected &amp; Cancelled</h2>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          Historical record of declined or cancelled consultation requests.
+                        </p>
+                      </div>
+                      <Badge variant="outline" className="text-xs border-destructive/30 text-destructive">
+                        {historyBookings.length}
+                      </Badge>
+                    </div>
+                    <div className="space-y-5">
+                      {historyBookings.map((booking, i) => (
+                        <BookingCard key={booking.id} booking={booking} index={i}
+                          onRetry={handleRetryPayment} onCancel={setCancelId} onRemove={setRemoveId}
+                          onReschedule={openRescheduleDialog}
+                          onRequestFollowUp={openFollowUpDialog}
+                          onRespondFollowUp={handleRespondFollowUp}
+                          followUp={followUps[booking.id]}
+                          isResponding={respondingFollowUpId === followUps[booking.id]?.id}
+                          retryingId={retryingId} formatPrice={formatPrice} navigate={navigate} />
+                      ))}
+                    </div>
+                  </section>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Account Profile & Privacy Settings Card */}
           <motion.div
@@ -1203,7 +1338,7 @@ export default function MyBookingsPage() {
               <div className="p-3 bg-secondary/50 border border-border/60 rounded-xl text-xs space-y-1">
                 <p>
                   <span className="text-muted-foreground font-medium">Original Session:</span>{" "}
-                  {selectedFollowUpBooking.date ? `${new Date(selectedFollowUpBooking.date).toLocaleDateString()} at ${selectedFollowUpBooking.time || 'TBD'}` : 'Schedule TBD'}
+                  {selectedFollowUpBooking.date ? `${formatDateInIST(selectedFollowUpBooking.date)} at ${selectedFollowUpBooking.time || 'TBD'}` : 'Schedule TBD'}
                 </p>
                 <p>
                   <span className="text-muted-foreground font-medium">Meeting Room:</span>{" "}
@@ -1211,7 +1346,7 @@ export default function MyBookingsPage() {
                 </p>
                 {maxFollowUpDate && (
                   <p className="text-amber-500 font-medium">
-                    7-Day Rejoin Window: Active until {new Date(maxFollowUpDate).toLocaleDateString()}
+                    7-Day Rejoin Window: Active until {formatDateInIST(maxFollowUpDate)}
                   </p>
                 )}
                 <p className="text-[11px] text-muted-foreground pt-1 border-t border-border/40">

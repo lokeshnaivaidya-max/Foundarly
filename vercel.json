@@ -109,6 +109,10 @@
       "destination": "/api/available-slots?id=:id"
     },
     {
+      "source": "/api/my-bookings",
+      "destination": "/api/health?action=my-bookings"
+    },
+    {
       "source": "/api/:match*",
       "destination": "/api/:match*"
     },

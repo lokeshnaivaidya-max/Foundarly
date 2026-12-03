@@ -226,10 +226,13 @@ describe('Vercel Admin Scheduling API, Routing, Contracts & Security Suite', () 
     assert.equal(findRewrite('/api/verify-smtp')?.destination, '/api/health?action=verify-smtp');
     assert.equal(findRewrite('/api/send-test-email')?.destination, '/api/health?action=send-test-email');
     assert.equal(findRewrite('/api/consultants/:id/available-slots')?.destination, '/api/available-slots?id=:id');
+    assert.equal(findRewrite('/api/my-bookings')?.destination, '/api/health?action=my-bookings');
 
     const wildcardIdx = rewrites.findIndex((r: any) => r.source === '/api/:match*');
     const scheduleRewriteIdx = rewrites.findIndex((r: any) => r.source === '/api/admin/bookings/:id/:action');
+    const myBookingsIdx = rewrites.findIndex((r: any) => r.source === '/api/my-bookings');
     assert.ok(scheduleRewriteIdx >= 0 && scheduleRewriteIdx < wildcardIdx, 'Admin booking rewrite must precede /api/:match*');
+    assert.ok(myBookingsIdx >= 0 && myBookingsIdx < wildcardIdx, '/api/my-bookings rewrite must precede /api/:match*');
 
     // Route resolver handles Vercel query-mapped URLs and Express URL params identically
     assert.deepEqual(resolveAdminBookingRoute({ url: '/api/admin/bookings', query: {} }), {

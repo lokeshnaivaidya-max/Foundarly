@@ -11,6 +11,9 @@ import {
   getSmtpAuditInfo,
 } from './mailer.js';
 import { checkDistributedRateLimit, extractClientIp } from './rateLimiter.js';
+import { createMyBookingsHandler } from './myBookings.js';
+
+const myBookingsHandler = createMyBookingsHandler();
 
 dotenv.config();
 
@@ -246,6 +249,9 @@ export default async function diagnosticsHandler(req: RequestLike, res: Response
   const action = (Array.isArray(rawAction) ? rawAction[0] : rawAction || '').toLowerCase();
   const path = (req.url || '').split('?')[0].toLowerCase();
 
+  if (action === 'my-bookings' || path.endsWith('/my-bookings')) {
+    return myBookingsHandler(req as any, res as any);
+  }
   if (action === 'verify-smtp' || path.endsWith('/verify-smtp')) {
     return handleVerifySmtp(req, res);
   }

@@ -211,7 +211,14 @@ export interface Database {
           schedule_version?: number | null
           consultant_notified_at?: string | null
           consultant_notified_version?: number | null
+          consultant_email_status?: string | null
+          consultant_email_message_id?: string | null
+          consultant_email_error?: string | null
           client_notified_at?: string | null
+          client_notified_version?: number | null
+          client_email_status?: string | null
+          client_email_message_id?: string | null
+          client_email_error?: string | null
           admin_schedule_notes?: string | null
           rejection_reason?: string | null
           created_at: string
@@ -238,7 +245,14 @@ export interface Database {
           schedule_version?: number | null
           consultant_notified_at?: string | null
           consultant_notified_version?: number | null
+          consultant_email_status?: string | null
+          consultant_email_message_id?: string | null
+          consultant_email_error?: string | null
           client_notified_at?: string | null
+          client_notified_version?: number | null
+          client_email_status?: string | null
+          client_email_message_id?: string | null
+          client_email_error?: string | null
           admin_schedule_notes?: string | null
           rejection_reason?: string | null
           created_at?: string
@@ -265,7 +279,14 @@ export interface Database {
           schedule_version?: number | null
           consultant_notified_at?: string | null
           consultant_notified_version?: number | null
+          consultant_email_status?: string | null
+          consultant_email_message_id?: string | null
+          consultant_email_error?: string | null
           client_notified_at?: string | null
+          client_notified_version?: number | null
+          client_email_status?: string | null
+          client_email_message_id?: string | null
+          client_email_error?: string | null
           admin_schedule_notes?: string | null
           rejection_reason?: string | null
           created_at?: string

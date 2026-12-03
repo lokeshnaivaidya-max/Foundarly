@@ -84,7 +84,13 @@ export default function BookingPage() {
   });
 
   useEffect(() => {
-    if (user && profile) setFormData(prev => ({ ...prev, name: profile.full_name || "", email: user.email || "" }));
+    if (user) {
+      setFormData(prev => ({
+        ...prev,
+        name: profile?.full_name || user.user_metadata?.full_name || prev.name,
+        email: (user.email || prev.email || "").trim(),
+      }));
+    }
   }, [user, profile]);
 
   useEffect(() => {

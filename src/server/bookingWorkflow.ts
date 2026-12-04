@@ -431,7 +431,7 @@ export async function scheduleBookingWorkflow(
     };
   }
 
-  const canonical = getCanonicalBookingStatus(booking);
+  const canonical = getCanonicalBookingStatus(booking, now);
   if (canonical === 'pending_approval') {
     return {
       statusCode: 409,
@@ -562,6 +562,14 @@ export async function scheduleBookingWorkflow(
   };
   if (isReschedule) {
     scheduleUpdateFields.client_notified_at = null;
+    scheduleUpdateFields.meeting_started_at = null;
+    scheduleUpdateFields.meeting_ended_at = null;
+    if (!booking.original_date && booking.date) {
+      scheduleUpdateFields.original_date = booking.date;
+    }
+    if (!booking.original_time && booking.time) {
+      scheduleUpdateFields.original_time = booking.time;
+    }
   }
 
   let updatedBooking: any;

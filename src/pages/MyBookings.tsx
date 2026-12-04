@@ -11,7 +11,11 @@ import { isUserAdmin } from "@/lib/authorization";
 import { supabase } from "@/lib/supabase";
 import { useCurrency } from "@/contexts/CurrencyContext";
 import { bookingsService } from "@/services/bookings";
-import { consultantDashboardService } from "@/services/consultantDashboard";
+import {
+  reschedulesService,
+  RescheduleRequestRecord,
+  getRescheduleStatusLabel,
+} from "@/services/reschedules";
 import { emailService } from "@/services/email";
 import { followUpService } from "@/services/followUpService";
 import { useNavigate, Link } from "react-router-dom";
@@ -26,9 +30,11 @@ import {
   getCanonicalBookingStatus,
   getBookingStatusLabel,
   hasConfirmedSchedule,
+  canParticipantRequestReschedule,
+  isActiveRescheduleStatus,
 } from "@/utils/bookingLifecycle";
 import { categorizeClientBookings } from "@/utils/clientBookingsView";
-import { parseBookingDateTime, formatDateInIST } from "@/utils/timeSlots";
+import { formatDateInIST, getNowInIST } from "@/utils/timeSlots";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -54,17 +60,6 @@ interface Booking {
   reschedule_count?: number;
 }
 
-function getMeetingStatus(date: string, time: string, duration: number) {
-  const start = parseBookingDateTime(date, time);
-  if (!start || isNaN(start.getTime())) return "upcoming";
-  const now = new Date();
-  const end = new Date(start.getTime() + duration * 60 * 1000);
-  const joinWindow = new Date(start.getTime() - 5 * 60 * 1000);
-  if (now < joinWindow) return "upcoming";
-  if (now >= joinWindow && now <= end) return "live";
-  return "ended";
-}
-
 function Particle({ x, y, size, delay, dur }: { x: string; y: string; size: number; delay: number; dur: number }) {
   return (
     <motion.div className="absolute rounded-full bg-primary/25 pointer-events-none"
@@ -81,20 +76,21 @@ const PARTICLES = [
   { x: "8%",  y: "68%", size: 3, delay: 0.7, dur: 5   },
 ];
 
-function BookingCard({ booking, index, onRetry, onCancel, onRemove, onReschedule, onRequestFollowUp, onRespondFollowUp, followUp, isResponding, retryingId, formatPrice, navigate }: {
-  booking: Booking; index: number; onRetry: (b: Booking) => void; onCancel: (id: string) => void;
+function BookingCard({ booking, index, now, onRetry, onCancel, onRemove, onReschedule, onRequestFollowUp, onRespondFollowUp, followUp, rescheduleRequest, isResponding, retryingId, formatPrice, navigate }: {
+  booking: Booking; index: number; now: Date; onRetry: (b: Booking) => void; onCancel: (id: string) => void;
   onRemove: (id: string) => void; onReschedule: (b: Booking) => void;
   onRequestFollowUp: (b: Booking, maxDate: string) => void;
   onRespondFollowUp: (followUpId: string, action: 'accept' | 'decline') => void;
   followUp?: FollowUpRequest;
+  rescheduleRequest?: RescheduleRequestRecord;
   isResponding?: boolean;
   retryingId: string | null; formatPrice: (v: number) => string; navigate: any;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const inView = useInView(ref, { once: true, margin: "-40px" });
 
-  const canonicalStatus = getCanonicalBookingStatus(booking);
-  const statusLabel = getBookingStatusLabel(booking);
+  const canonicalStatus = getCanonicalBookingStatus(booking, now);
+  const statusLabel = getBookingStatusLabel(booking, now);
   const hasSchedule = hasConfirmedSchedule(booking);
 
   const canonicalStyle: Record<string, string> = {
@@ -343,27 +339,115 @@ function BookingCard({ booking, index, onRetry, onCancel, onRemove, onReschedule
         </div>
       )}
 
-      {/* Reschedule Workflow Status Card */}
-      {booking.reschedule_status === "requested" && (
-        <div className="mx-6 mb-4 pt-3 border-t border-border/60">
-          <div className="p-3.5 bg-amber-500/10 border border-amber-500/30 rounded-xl space-y-1.5 text-xs">
-            <div className="flex items-center justify-between">
-              <span className="font-semibold text-amber-500 flex items-center gap-1.5">
-                <RefreshCw className="h-3.5 w-3.5" /> Reschedule Requested (Pending Consultant Confirmation)
-              </span>
-              <span className="text-[11px] text-amber-400 font-medium">Pending Review</span>
+      {/* Admin-Controlled Reschedule Workflow Status Card */}
+      {(() => {
+        const effectiveResStatus = (rescheduleRequest?.status || (booking.reschedule_status && booking.reschedule_status !== "none" ? booking.reschedule_status : "")).toLowerCase().trim();
+        if (!effectiveResStatus) return null;
+
+        if (effectiveResStatus === "pending_review" || effectiveResStatus === "requested" || effectiveResStatus === "pending") {
+          return (
+            <div className="mx-6 mb-4 pt-3 border-t border-border/60">
+              <div className="p-3.5 bg-amber-500/10 border border-amber-500/30 rounded-xl space-y-1.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-amber-500 flex items-center gap-1.5">
+                    <RefreshCw className="h-3.5 w-3.5" /> Reschedule Request: {getRescheduleStatusLabel(effectiveResStatus)}
+                  </span>
+                  <span className="text-[11px] bg-amber-500/20 text-amber-400 px-2 py-0.5 rounded-full font-medium shrink-0">
+                    Under Admin Review
+                  </span>
+                </div>
+                {rescheduleRequest?.proposed_date && rescheduleRequest?.proposed_time && (
+                  <p className="text-foreground">
+                    <strong>Proposed Schedule:</strong> {formatDateInIST(rescheduleRequest.proposed_date)} at {rescheduleRequest.proposed_time} IST
+                  </p>
+                )}
+                {(rescheduleRequest?.reason || booking.reschedule_reason) && (
+                  <p className="text-foreground/90">
+                    <strong>Reason:</strong> {rescheduleRequest?.reason || booking.reschedule_reason}
+                  </p>
+                )}
+                <p className="text-[11px] text-muted-foreground">
+                  A Foundarly administrator is reviewing your request and coordinating availability. Your confirmed schedule remains unchanged until approved.
+                </p>
+              </div>
             </div>
-            {booking.reschedule_reason && (
-              <p className="text-foreground">
-                {booking.reschedule_reason}
-              </p>
-            )}
-            <p className="text-[11px] text-muted-foreground">
-              Your consultant has been notified via email and will confirm or update your session timing.
-            </p>
-          </div>
-        </div>
-      )}
+          );
+        }
+
+        if (effectiveResStatus === "awaiting_consultant_confirmation") {
+          return (
+            <div className="mx-6 mb-4 pt-3 border-t border-border/60">
+              <div className="p-3.5 bg-blue-500/10 border border-blue-500/30 rounded-xl space-y-1.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-blue-500 flex items-center gap-1.5">
+                    <Clock className="h-3.5 w-3.5" /> Reschedule: Awaiting Consultant Confirmation
+                  </span>
+                  <span className="text-[11px] bg-blue-500/20 text-blue-400 px-2 py-0.5 rounded-full font-medium shrink-0">
+                    Admin Coordinating
+                  </span>
+                </div>
+                {rescheduleRequest?.proposed_date && rescheduleRequest?.proposed_time && (
+                  <p className="text-foreground">
+                    <strong>Proposed Schedule:</strong> {formatDateInIST(rescheduleRequest.proposed_date)} at {rescheduleRequest.proposed_time} IST
+                  </p>
+                )}
+                {rescheduleRequest?.admin_notes && (
+                  <p className="text-muted-foreground">
+                    <strong>Admin Note:</strong> {rescheduleRequest.admin_notes}
+                  </p>
+                )}
+              </div>
+            </div>
+          );
+        }
+
+        if (effectiveResStatus === "approved") {
+          return (
+            <div className="mx-6 mb-4 pt-3 border-t border-border/60">
+              <div className="p-3.5 bg-emerald-500/10 border border-emerald-500/30 rounded-xl space-y-1 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-emerald-500 flex items-center gap-1.5">
+                    <CheckCircle className="h-3.5 w-3.5" /> Reschedule Approved
+                  </span>
+                  <span className="text-[11px] bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded-full font-medium shrink-0">
+                    Schedule Updated
+                  </span>
+                </div>
+                {rescheduleRequest?.final_date && rescheduleRequest?.final_time && (
+                  <p className="text-foreground">
+                    <strong>Finalized Schedule:</strong> {formatDateInIST(rescheduleRequest.final_date)} at {rescheduleRequest.final_time} IST
+                  </p>
+                )}
+              </div>
+            </div>
+          );
+        }
+
+        if (effectiveResStatus === "rejected") {
+          return (
+            <div className="mx-6 mb-4 pt-3 border-t border-border/60">
+              <div className="p-3.5 bg-destructive/10 border border-destructive/30 rounded-xl space-y-1 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-destructive flex items-center gap-1.5">
+                    <AlertCircle className="h-3.5 w-3.5" /> Reschedule Request Declined
+                  </span>
+                  <span className="text-[11px] text-destructive font-medium shrink-0">Rejected</span>
+                </div>
+                {rescheduleRequest?.rejection_reason && (
+                  <p className="text-foreground/90">
+                    <strong>Reason:</strong> {rescheduleRequest.rejection_reason}
+                  </p>
+                )}
+                <p className="text-[11px] text-muted-foreground">
+                  Your original confirmed schedule remains active. You may submit a new request if needed.
+                </p>
+              </div>
+            </div>
+          );
+        }
+
+        return null;
+      })()}
 
       {/* Footer actions */}
       <div className="px-6 py-4 border-t border-border/60 flex items-center justify-between flex-wrap gap-3 bg-secondary/20">
@@ -385,11 +469,20 @@ function BookingCard({ booking, index, onRetry, onCancel, onRemove, onReschedule
           {/* Join / Rejoin / View call — ONLY after meeting is manually scheduled */}
           {(() => {
             const effectiveRoomId = booking.meeting_room_id || (booking.id ? (booking.id.startsWith('foundarly-') ? booking.id : `foundarly-${booking.id}`) : null);
+            const hasActiveReschedule = isActiveRescheduleStatus(rescheduleRequest?.status || booking.reschedule_status);
+            const rescheduleEligibility = canParticipantRequestReschedule(booking, now, hasActiveReschedule);
+
+            const rescheduleButton = rescheduleEligibility.eligible ? (
+              <Button size="sm" variant="outline" className="gap-2 text-xs" onClick={() => onReschedule(booking)}>
+                <RefreshCw className="h-3.5 w-3.5" /> Request Reschedule
+              </Button>
+            ) : null;
+
             if (!effectiveRoomId || !hasSchedule || (canonicalStatus !== "meeting_scheduled" && canonicalStatus !== "completed")) {
-              return null;
+              return rescheduleButton;
             }
 
-            const eligibility = calculateRejoinEligibility(booking, new Date());
+            const eligibility = calculateRejoinEligibility(booking, now);
             const sessionStatus = eligibility.sessionStatus;
             const hasJoined = hasParticipantJoinedLocal(
               booking.id,
@@ -398,45 +491,46 @@ function BookingCard({ booking, index, onRetry, onCancel, onRemove, onReschedule
               'client'
             );
 
-            const isISTLive = Boolean(booking.date && booking.time && (() => {
-              const start = parseBookingDateTime(booking.date!, booking.time!);
-              if (!start) return false;
-              const now = Date.now();
-              const durationMs = (booking.session_duration || 60) * 60 * 1000;
-              return now >= start.getTime() - 5 * 60 * 1000 && now <= start.getTime() + durationMs;
-            })());
-
-            if (sessionStatus === "live" || isISTLive) {
+            if (sessionStatus === "live") {
               return (
-                <Link to={`/meeting/${effectiveRoomId}`}>
-                  <Button size="sm" className="gap-2 glow-gold-sm">
-                    <span className="w-2 h-2 rounded-full bg-green-400 animate-pulse" />
-                    {hasJoined ? <RotateCcw className="h-3.5 w-3.5" /> : <Video className="h-3.5 w-3.5" />}
-                    {hasJoined ? "Rejoin Call" : "Join Call"}
-                  </Button>
-                </Link>
+                <>
+                  <Link to={`/meeting/${effectiveRoomId}`}>
+                    <Button size="sm" className="gap-2 glow-gold-sm">
+                      <span className="w-2 h-2 rounded-full bg-green-400 animate-pulse" />
+                      {hasJoined ? <RotateCcw className="h-3.5 w-3.5" /> : <Video className="h-3.5 w-3.5" />}
+                      {hasJoined ? "Rejoin Call" : "Join Call"}
+                    </Button>
+                  </Link>
+                  {rescheduleButton}
+                </>
               );
             }
 
             if (sessionStatus === "rejoin_eligible") {
               if (followUp && followUp.status === "confirmed") {
                 return (
-                  <Link to={`/meeting/${effectiveRoomId}`}>
-                    <Button size="sm" className="gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium">
-                      {hasJoined ? <RotateCcw className="h-3.5 w-3.5" /> : <Video className="h-3.5 w-3.5" />}
-                      {hasJoined ? "Rejoin Confirmed Follow-up" : "Join Confirmed Follow-up"}
-                    </Button>
-                  </Link>
+                  <>
+                    <Link to={`/meeting/${effectiveRoomId}`}>
+                      <Button size="sm" className="gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium">
+                        {hasJoined ? <RotateCcw className="h-3.5 w-3.5" /> : <Video className="h-3.5 w-3.5" />}
+                        {hasJoined ? "Rejoin Confirmed Follow-up" : "Join Confirmed Follow-up"}
+                      </Button>
+                    </Link>
+                    {rescheduleButton}
+                  </>
                 );
               }
 
               if (followUp && (followUp.status === "pending_consultant" || followUp.status === "alternative_proposed")) {
                 return (
-                  <Link to={`/meeting/${effectiveRoomId}`}>
-                    <Button size="sm" variant="outline" className="gap-2 text-xs">
-                      <Video className="h-3.5 w-3.5" /> View Meeting Room
-                    </Button>
-                  </Link>
+                  <>
+                    <Link to={`/meeting/${effectiveRoomId}`}>
+                      <Button size="sm" variant="outline" className="gap-2 text-xs">
+                        <Video className="h-3.5 w-3.5" /> View Meeting Room
+                      </Button>
+                    </Link>
+                    {rescheduleButton}
+                  </>
                 );
               }
 
@@ -455,23 +549,23 @@ function BookingCard({ booking, index, onRetry, onCancel, onRemove, onReschedule
                       {hasJoined ? "Rejoin Meeting" : "Join Meeting"}
                     </Button>
                   </Link>
+                  {rescheduleButton}
                 </>
               );
             }
 
             if (sessionStatus === "upcoming") {
+              const unlockRemainingMs = Math.max(0, eligibility.timeUntilStartMs - 5 * 60 * 1000);
+              const unlockLabel = unlockRemainingMs > 0 && unlockRemainingMs <= 60 * 60 * 1000
+                ? `Unlocks in ${Math.max(1, Math.ceil(unlockRemainingMs / 60000))}m`
+                : "Unlocks 5 min before session";
+
               return (
                 <>
-                  <Link to={`/meeting/${effectiveRoomId}`}>
-                    <Button size="sm" variant="outline" className="gap-2 text-xs">
-                      <Clock className="h-3.5 w-3.5" /> Unlocks 5 min before session
-                    </Button>
-                  </Link>
-                  {(!booking.reschedule_status || booking.reschedule_status === "none" || booking.reschedule_status === "rejected") && (
-                    <Button size="sm" variant="outline" className="gap-2 text-xs" onClick={() => onReschedule(booking)}>
-                      <RefreshCw className="h-3.5 w-3.5" /> Request Reschedule
-                    </Button>
-                  )}
+                  <Button size="sm" variant="outline" disabled className="gap-2 text-xs cursor-not-allowed opacity-85">
+                    <Clock className="h-3.5 w-3.5" /> {unlockLabel}
+                  </Button>
+                  {rescheduleButton}
                 </>
               );
             }
@@ -482,16 +576,7 @@ function BookingCard({ booking, index, onRetry, onCancel, onRemove, onReschedule
                 <span className="flex items-center gap-1.5 text-xs text-muted-foreground bg-secondary/80 border border-border rounded-full px-3 py-1">
                   <AlertCircle className="h-3 w-3 text-muted-foreground" /> Meeting Ended
                 </span>
-                <Link to={`/meeting/${effectiveRoomId}`}>
-                  <Button size="sm" variant="ghost" className="gap-1.5 text-xs text-muted-foreground hover:bg-secondary">
-                    <Clock className="h-3.5 w-3.5" /> View Session
-                  </Button>
-                </Link>
-                {(!booking.reschedule_status || booking.reschedule_status === "none" || booking.reschedule_status === "rejected") && (
-                  <Button size="sm" variant="outline" className="gap-2 text-xs" onClick={() => onReschedule(booking)}>
-                    <RefreshCw className="h-3.5 w-3.5" /> Reschedule
-                  </Button>
-                )}
+                {rescheduleButton}
               </>
             );
           })()}
@@ -534,6 +619,9 @@ export default function MyBookingsPage() {
   const [rescheduleReason, setRescheduleReason] = useState("");
   const [newDate, setNewDate] = useState("");
   const [newTime, setNewTime] = useState("");
+  const [rescheduleSubmitting, setRescheduleSubmitting] = useState(false);
+  const [reschedulesByBooking, setReschedulesByBooking] = useState<Record<string, RescheduleRequestRecord>>({});
+  const [nowTick, setNowTick] = useState<number>(() => Date.now());
 
   // Delete Account states
   const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
@@ -550,6 +638,11 @@ export default function MyBookingsPage() {
   const [followUpDate, setFollowUpDate] = useState("");
   const [followUpTime, setFollowUpTime] = useState("");
   const [followUpSubmitting, setFollowUpSubmitting] = useState(false);
+
+  useEffect(() => {
+    const timer = setInterval(() => setNowTick(Date.now()), 15000);
+    return () => clearInterval(timer);
+  }, []);
 
   const handleDeleteAccount = async () => {
     if (deleteConfirmationText !== "DELETE") {
@@ -648,6 +741,24 @@ export default function MyBookingsPage() {
     }
   };
 
+  const loadReschedules = async () => {
+    try {
+      const res = await reschedulesService.listMyReschedules();
+      if (res.success && Array.isArray(res.requests)) {
+        const map: Record<string, RescheduleRequestRecord> = {};
+        for (const r of res.requests) {
+          const existing = map[r.booking_id];
+          if (!existing || isActiveRescheduleStatus(r.status)) {
+            map[r.booking_id] = r;
+          }
+        }
+        setReschedulesByBooking(map);
+      }
+    } catch (e) {
+      console.warn("Error loading reschedule requests:", e);
+    }
+  };
+
   const loadBookings = async (manualRefresh = false) => {
     if (!user) {
       setLoading(false);
@@ -662,8 +773,9 @@ export default function MyBookingsPage() {
     try {
       const res = await bookingsService.getByUserId(user.id, user.email);
       setBookings(Array.isArray(res) ? res : []);
-      // Non-blocking load of follow-ups
+      // Non-blocking load of follow-ups & admin-coordinated reschedule requests
       loadFollowUps().catch(() => {});
+      loadReschedules().catch(() => {});
     } catch (e: any) {
       console.error("Error loading user bookings:", e);
       setLoadError(e?.message || "Unable to load your bookings right now. Please try again.");
@@ -822,8 +934,9 @@ export default function MyBookingsPage() {
   };
 
   const handleRescheduleRequest = async () => {
+    if (rescheduleSubmitting) return;
     if (!selectedBooking || !newDate || !newTime) {
-      toast.error("Please select new date and time");
+      toast.error("Please select a preferred new date and time");
       return;
     }
     if (!rescheduleReason.trim()) {
@@ -831,27 +944,40 @@ export default function MyBookingsPage() {
       return;
     }
 
+    setRescheduleSubmitting(true);
     try {
-      const res = await bookingsService.requestReschedule({
+      const res = await reschedulesService.requestReschedule({
         bookingId: selectedBooking.id,
-        newDate,
-        newTime,
+        proposedDate: newDate,
+        proposedTime: newTime,
         reason: rescheduleReason.trim(),
       });
-      if (res && !res.success) {
+      if (!res.success) {
         toast.error(res.error || "Failed to submit reschedule request");
         return;
       }
-      toast.success(res?.message || "Reschedule request sent to consultant!");
+      if (res.request) {
+        const submittedReq = res.request;
+        setReschedulesByBooking((prev) => ({
+          ...prev,
+          [selectedBooking.id]: submittedReq,
+        }));
+      }
+      toast.success(
+        res.message ||
+          "Reschedule request submitted! A Foundarly administrator will coordinate and confirm the new time."
+      );
       setRescheduleDialogOpen(false);
       setSelectedBooking(null);
       setRescheduleReason("");
       setNewDate("");
       setNewTime("");
-      loadBookings();
+      loadBookings(true);
     } catch (error: any) {
       console.error("Reschedule request error:", error);
       toast.error(error?.message || "Failed to submit reschedule request");
+    } finally {
+      setRescheduleSubmitting(false);
     }
   };
 
@@ -1035,6 +1161,7 @@ export default function MyBookingsPage() {
               </motion.div>
             </div>
           ) : (() => {
+            const nowDate = new Date(nowTick);
             const { active: activeBookings, past: pastBookings, history: historyBookings } = categorizeClientBookings(bookings);
             return (
               <div className="space-y-10">
@@ -1064,12 +1191,13 @@ export default function MyBookingsPage() {
                   ) : (
                     <div className="space-y-5">
                       {activeBookings.map((booking, i) => (
-                        <BookingCard key={booking.id} booking={booking} index={i}
+                        <BookingCard key={booking.id} booking={booking} index={i} now={nowDate}
                           onRetry={handleRetryPayment} onCancel={setCancelId} onRemove={setRemoveId}
                           onReschedule={openRescheduleDialog}
                           onRequestFollowUp={openFollowUpDialog}
                           onRespondFollowUp={handleRespondFollowUp}
                           followUp={followUps[booking.id]}
+                          rescheduleRequest={reschedulesByBooking[booking.id]}
                           isResponding={respondingFollowUpId === followUps[booking.id]?.id}
                           retryingId={retryingId} formatPrice={formatPrice} navigate={navigate} />
                       ))}
@@ -1093,12 +1221,13 @@ export default function MyBookingsPage() {
                     </div>
                     <div className="space-y-5">
                       {pastBookings.map((booking, i) => (
-                        <BookingCard key={booking.id} booking={booking} index={i}
+                        <BookingCard key={booking.id} booking={booking} index={i} now={nowDate}
                           onRetry={handleRetryPayment} onCancel={setCancelId} onRemove={setRemoveId}
                           onReschedule={openRescheduleDialog}
                           onRequestFollowUp={openFollowUpDialog}
                           onRespondFollowUp={handleRespondFollowUp}
                           followUp={followUps[booking.id]}
+                          rescheduleRequest={reschedulesByBooking[booking.id]}
                           isResponding={respondingFollowUpId === followUps[booking.id]?.id}
                           retryingId={retryingId} formatPrice={formatPrice} navigate={navigate} />
                       ))}
@@ -1122,12 +1251,13 @@ export default function MyBookingsPage() {
                     </div>
                     <div className="space-y-5">
                       {historyBookings.map((booking, i) => (
-                        <BookingCard key={booking.id} booking={booking} index={i}
+                        <BookingCard key={booking.id} booking={booking} index={i} now={nowDate}
                           onRetry={handleRetryPayment} onCancel={setCancelId} onRemove={setRemoveId}
                           onReschedule={openRescheduleDialog}
                           onRequestFollowUp={openFollowUpDialog}
                           onRespondFollowUp={handleRespondFollowUp}
                           followUp={followUps[booking.id]}
+                          rescheduleRequest={reschedulesByBooking[booking.id]}
                           isResponding={respondingFollowUpId === followUps[booking.id]?.id}
                           retryingId={retryingId} formatPrice={formatPrice} navigate={navigate} />
                       ))}
@@ -1273,12 +1403,25 @@ export default function MyBookingsPage() {
           <DialogHeader>
             <DialogTitle>Request Reschedule</DialogTitle>
             <DialogDescription>
-              Send a reschedule request to the consultant. They will need to approve the new date and time.
+              Propose a preferred new date and time (IST). This proposed time is not confirmed until a Foundarly administrator reviews, coordinates availability with your consultant, and approves the schedule change.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">
+            {selectedBooking && hasConfirmedSchedule(selectedBooking) && (
+              <div className="p-3 bg-secondary/50 border border-border/60 rounded-xl text-xs space-y-1">
+                <p>
+                  <span className="text-muted-foreground font-medium">Current Confirmed Schedule:</span>{" "}
+                  {formatDateInIST(selectedBooking.date!)} at {selectedBooking.time} IST
+                </p>
+                <p className="text-[11px] text-muted-foreground">
+                  Your current session remains active until admin approves a new schedule.
+                </p>
+              </div>
+            )}
             <div>
-              <Label htmlFor="reason">Reason for Reschedule</Label>
+              <Label htmlFor="reason">
+                Reason / Note <span className="text-destructive">*</span>
+              </Label>
               <Textarea
                 id="reason"
                 placeholder="Please explain why you need to reschedule..."
@@ -1288,18 +1431,22 @@ export default function MyBookingsPage() {
               />
             </div>
             <div>
-              <Label htmlFor="newDate">Proposed New Date</Label>
+              <Label htmlFor="newDate">
+                Proposed Preferred Date <span className="text-destructive">*</span>
+              </Label>
               <Input
                 id="newDate"
                 type="date"
                 value={newDate}
                 onChange={(e) => setNewDate(e.target.value)}
                 className="mt-2"
-                min={new Date().toISOString().split('T')[0]}
+                min={getNowInIST().dateStr}
               />
             </div>
             <div>
-              <Label htmlFor="newTime">Proposed New Time</Label>
+              <Label htmlFor="newTime">
+                Proposed Preferred Time (IST) <span className="text-destructive">*</span>
+              </Label>
               <Input
                 id="newTime"
                 type="time"
@@ -1310,18 +1457,22 @@ export default function MyBookingsPage() {
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => {
-              setRescheduleDialogOpen(false);
-              setSelectedBooking(null);
-              setRescheduleReason("");
-              setNewDate("");
-              setNewTime("");
-            }}>
+            <Button
+              variant="outline"
+              disabled={rescheduleSubmitting}
+              onClick={() => {
+                setRescheduleDialogOpen(false);
+                setSelectedBooking(null);
+                setRescheduleReason("");
+                setNewDate("");
+                setNewTime("");
+              }}
+            >
               Cancel
             </Button>
-            <Button onClick={handleRescheduleRequest} className="gap-2">
+            <Button onClick={handleRescheduleRequest} disabled={rescheduleSubmitting} className="gap-2">
               <RefreshCw className="h-4 w-4" />
-              Send Request
+              {rescheduleSubmitting ? "Submitting..." : "Send Reschedule Request"}
             </Button>
           </DialogFooter>
         </DialogContent>

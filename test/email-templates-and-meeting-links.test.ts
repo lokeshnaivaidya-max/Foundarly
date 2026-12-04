@@ -48,6 +48,10 @@ import {
   generateParticipantWaitingEmailText,
   generateSessionCompletedEmailHTML,
   generateSessionCompletedEmailText,
+  generateRescheduleSubmittedEmailHTML,
+  generateRescheduleSubmittedEmailText,
+  generateRescheduleRejectedEmailHTML,
+  generateRescheduleRejectedEmailText,
   EmailBookingData,
   EmailMeetingReminderData,
   EmailMeetingRoomInviteData,
@@ -89,63 +93,53 @@ describe('Foundarly Email Notification System & Link Verification Suite', () => 
     assert.ok(clientHtml.includes('https://www.foundarlybusinessworld.in'), 'Must contain official domain in footer');
   });
 
-  test('2. Client Booking Confirmation: CTA Button Destination & Shared Room ID', () => {
+  test('2. Client Booking Confirmation: Foundarly Portal CTA, Room ID & 5-Min Unlock Policy (No Raw Advance Meeting URL)', () => {
     const html = generateUserEmailHTML(baseBookingData);
     const text = generateUserEmailText(baseBookingData);
 
-    // Verify Meeting Link & Button
-    assert.ok(html.includes('href="https://www.foundarlybusinessworld.in/meeting/foundarly-f94e1122-3344-5566-7788-99aabbccdde0"'));
-    assert.ok(html.includes('Join Video Meeting Room'));
-    assert.ok(html.includes('Direct Link to Join:'));
-    assert.ok(html.includes('https://www.foundarlybusinessworld.in/my-bookings'));
-    assert.ok(html.includes('Foundarly 7-Day Post-Meeting Rejoin Guarantee'));
+    assert.ok(html.includes('Access Meeting on Foundarly'));
+    assert.ok(html.includes('href="https://www.foundarlybusinessworld.in/my-bookings"'));
+    assert.ok(html.includes('foundarly-f94e1122-3344-5566-7788-99aabbccdde0'));
+    assert.ok(html.includes('5 minutes before'));
+    assert.ok(html.includes('Foundarly 7-Day Post-Meeting Support Window'));
+    assert.ok(!html.includes('/meeting/'), 'Advance client confirmation must not expose raw /meeting/ link');
 
     // Check Plain Text fallback
-    assert.ok(text.includes(baseBookingData.meetingLink));
+    assert.ok(text.includes('https://www.foundarlybusinessworld.in/my-bookings'));
+    assert.ok(!text.includes('/meeting/'), 'Plain text client confirmation must not expose raw /meeting/ link');
     assert.ok(text.includes('Booking ID: f94e1122-3344-5566-7788-99aabbccdde0'));
     assert.ok(text.includes('Dr. Sarah Jenkins'));
     assert.ok(text.includes('Jane Doe'));
   });
 
-  test('3. Consultant Booking Notification: Button Destination & Dashboard Link', () => {
+  test('3. Consultant Booking Notification: Dashboard CTA, Room ID & 5-Min Unlock Policy (No Raw Advance Meeting URL)', () => {
     const html = generateConsultantEmailHTML(baseBookingData);
     const text = generateConsultantEmailText(baseBookingData);
 
-    assert.ok(html.includes('href="https://www.foundarlybusinessworld.in/meeting/foundarly-f94e1122-3344-5566-7788-99aabbccdde0"'));
-    assert.ok(html.includes('Open Video Meeting Room'));
-    assert.ok(html.includes('https://www.foundarlybusinessworld.in/consultant/dashboard'));
-    assert.ok(html.includes('Consultant Dashboard'));
+    assert.ok(html.includes('href="https://www.foundarlybusinessworld.in/consultant/dashboard"'));
+    assert.ok(html.includes('Open Consultant Dashboard'));
+    assert.ok(html.includes('foundarly-f94e1122-3344-5566-7788-99aabbccdde0'));
+    assert.ok(html.includes('5 minutes before'));
     assert.ok(html.includes('Client Topic / Note:'));
+    assert.ok(!html.includes('/meeting/'), 'Advance consultant notification must not expose raw /meeting/ link');
 
     assert.ok(text.includes('New Consultation Booking – Foundarly'));
-    assert.ok(text.includes(baseBookingData.meetingLink));
     assert.ok(text.includes('https://www.foundarlybusinessworld.in/consultant/dashboard'));
+    assert.ok(!text.includes('/meeting/'));
   });
 
-  test('4. Meeting Room ID Symmetry: Client and Consultant use Identical Room Link', () => {
+  test('4. Meeting Room ID Symmetry: Client and Consultant Receive Identical Room ID Without Leaking Advance URLs', () => {
     const clientHtml = generateUserEmailHTML(baseBookingData);
     const consultantHtml = generateConsultantEmailHTML(baseBookingData);
 
-    // Extract href for meeting link
-    const clientRoomMatch = clientHtml.match(/href="([^"]+\/meeting\/[^"]+)"/);
-    const consultantRoomMatch = consultantHtml.match(/href="([^"]+\/meeting\/[^"]+)"/);
-
-    assert.ok(clientRoomMatch && clientRoomMatch[1], 'Client meeting link must be present');
-    assert.ok(consultantRoomMatch && consultantRoomMatch[1], 'Consultant meeting link must be present');
-
-    // CRITICAL: Both client and consultant must enter the EXACT SAME meeting room ID
-    assert.equal(
-      clientRoomMatch[1],
-      consultantRoomMatch[1],
-      'Client and Consultant must receive identical meeting room links for the booking'
-    );
-    assert.equal(
-      clientRoomMatch[1],
-      'https://www.foundarlybusinessworld.in/meeting/foundarly-f94e1122-3344-5566-7788-99aabbccdde0'
-    );
+    const expectedRoomId = 'foundarly-f94e1122-3344-5566-7788-99aabbccdde0';
+    assert.ok(clientHtml.includes(expectedRoomId), 'Client email must include canonical room ID');
+    assert.ok(consultantHtml.includes(expectedRoomId), 'Consultant email must include canonical room ID');
+    assert.ok(!clientHtml.includes(`/meeting/${expectedRoomId}`), 'Client advance email must not leak /meeting/ URL');
+    assert.ok(!consultantHtml.includes(`/meeting/${expectedRoomId}`), 'Consultant advance email must not leak /meeting/ URL');
   });
 
-  test('5. Meeting Reminder: Validates Button, Starting Time & Dashboard Link', () => {
+  test('5. Meeting Reminder: Validates Dashboard CTA, Room ID, Starting Time & No Advance Meeting URL', () => {
     const reminderData: EmailMeetingReminderData = {
       bookingId: baseBookingData.bookingId,
       recipientName: 'Jane Doe',
@@ -165,12 +159,15 @@ describe('Foundarly Email Notification System & Link Verification Suite', () => 
 
     assert.ok(html.includes('Your Foundarly Meeting Reminder'));
     assert.ok(html.includes('Starting in 15 Minutes'));
-    assert.ok(html.includes('Open Video Meeting Room'));
-    assert.ok(html.includes(baseBookingData.meetingLink));
+    assert.ok(html.includes('Open My Bookings'));
+    assert.ok(html.includes('5 minutes before'));
+    assert.ok(html.includes(baseBookingData.meetingRoomId!));
     assert.ok(html.includes('https://www.foundarlybusinessworld.in/my-bookings'));
+    assert.ok(!html.includes('/meeting/'));
 
     assert.ok(text.includes('Your Foundarly Meeting Reminder'));
-    assert.ok(text.includes(baseBookingData.meetingLink));
+    assert.ok(text.includes('https://www.foundarlybusinessworld.in/my-bookings'));
+    assert.ok(!text.includes('/meeting/'));
   });
 
   test('6. Meeting Room Invitation: Destination and Recipient Details', () => {
@@ -227,14 +224,98 @@ describe('Foundarly Email Notification System & Link Verification Suite', () => 
     assert.ok(reqHtml.includes('Urgent board meeting scheduled'));
     assert.ok(reqText.includes('Consultation Reschedule Request – Foundarly'));
 
-    // Confirmed email
+    // Confirmed email (portal CTA, Room ID, no raw advance /meeting/ URL)
     const confHtml = generateRescheduleConfirmedEmailHTML(rescheduleData);
     const confText = generateRescheduleConfirmedEmailText(rescheduleData);
 
     assert.ok(confHtml.includes('Consultation Rescheduled'));
-    assert.ok(confHtml.includes('Open Video Meeting Room'));
-    assert.ok(confHtml.includes(baseBookingData.meetingLink));
+    assert.ok(confHtml.includes('New Confirmed Schedule:'));
+    assert.ok(confHtml.includes('View My Bookings'));
+    assert.ok(confHtml.includes('https://www.foundarlybusinessworld.in/my-bookings'));
+    assert.ok(!confHtml.includes('/meeting/'));
     assert.ok(confText.includes('Your Consultation Has Been Rescheduled – Foundarly'));
+    assert.ok(!confText.includes('/meeting/'));
+
+    // Admin-controlled submitted & rejected reschedule emails
+    const submittedHtml = generateRescheduleSubmittedEmailHTML({
+      rescheduleRequestId: 'req-123',
+      bookingId: baseBookingData.bookingId,
+      recipientName: 'Foundarly Admin',
+      recipientEmail: 'admin@foundarlybusinessworld.in',
+      recipientRole: 'admin',
+      requestedByRole: 'client',
+      requestedByName: 'Jane Doe',
+      clientName: 'Jane Doe',
+      clientEmail: 'jane.doe@example.com',
+      consultantName: 'Dr. Sarah Jenkins',
+      consultantEmail: 'sarah.jenkins@foundarlybusinessworld.in',
+      originalDate: '2026-11-15',
+      originalTime: '02:30 PM',
+      proposedDate: '2026-11-18',
+      proposedTime: '04:00 PM',
+      reason: 'Need afternoon slot',
+    });
+    const submittedText = generateRescheduleSubmittedEmailText({
+      rescheduleRequestId: 'req-123',
+      bookingId: baseBookingData.bookingId,
+      recipientName: 'Jane Doe',
+      recipientEmail: 'jane.doe@example.com',
+      recipientRole: 'client',
+      requestedByRole: 'client',
+      requestedByName: 'Jane Doe',
+      clientName: 'Jane Doe',
+      clientEmail: 'jane.doe@example.com',
+      consultantName: 'Dr. Sarah Jenkins',
+      originalDate: '2026-11-15',
+      originalTime: '02:30 PM',
+      proposedDate: '2026-11-18',
+      proposedTime: '04:00 PM',
+      reason: 'Need afternoon slot',
+    });
+    assert.ok(submittedHtml.includes('Open Admin Reschedules'));
+    assert.ok(submittedHtml.includes('/admin/reschedules'));
+    assert.ok(submittedHtml.includes('Pending Admin Review'));
+    assert.ok(!submittedHtml.includes('/meeting/'));
+    assert.ok(submittedText.includes('NOT confirmed until Foundarly Admin'));
+
+    const rejectedHtml = generateRescheduleRejectedEmailHTML({
+      rescheduleRequestId: 'req-123',
+      bookingId: baseBookingData.bookingId,
+      recipientName: 'Jane Doe',
+      recipientEmail: 'jane.doe@example.com',
+      recipientRole: 'client',
+      requestedByRole: 'client',
+      requestedByName: 'Jane Doe',
+      clientName: 'Jane Doe',
+      clientEmail: 'jane.doe@example.com',
+      consultantName: 'Dr. Sarah Jenkins',
+      originalDate: '2026-11-15',
+      originalTime: '02:30 PM',
+      proposedDate: '2026-11-18',
+      proposedTime: '04:00 PM',
+      rejectionReason: 'Consultant unavailable at proposed slot',
+    });
+    const rejectedText = generateRescheduleRejectedEmailText({
+      rescheduleRequestId: 'req-123',
+      bookingId: baseBookingData.bookingId,
+      recipientName: 'Jane Doe',
+      recipientEmail: 'jane.doe@example.com',
+      recipientRole: 'client',
+      requestedByRole: 'client',
+      requestedByName: 'Jane Doe',
+      clientName: 'Jane Doe',
+      clientEmail: 'jane.doe@example.com',
+      consultantName: 'Dr. Sarah Jenkins',
+      originalDate: '2026-11-15',
+      originalTime: '02:30 PM',
+      proposedDate: '2026-11-18',
+      proposedTime: '04:00 PM',
+      rejectionReason: 'Consultant unavailable at proposed slot',
+    });
+    assert.ok(rejectedHtml.includes('Confirmed Schedule Preserved:'));
+    assert.ok(rejectedHtml.includes('Consultant unavailable at proposed slot'));
+    assert.ok(!rejectedHtml.includes('/meeting/'));
+    assert.ok(rejectedText.includes('Original consultation schedule') || rejectedText.includes('Confirmed Schedule:'));
   });
 
   test('8. Booking Cancellation / Rejection Email: Feedback & Alternative Support', () => {
@@ -280,13 +361,16 @@ describe('Foundarly Email Notification System & Link Verification Suite', () => 
     assert.ok(html.includes('Payment Confirmation'));
     assert.ok(html.includes('₹2500'));
     assert.ok(html.includes('UPI-TXN-998877665544'));
-    assert.ok(html.includes('Open Video Meeting Room'));
-    assert.ok(html.includes(baseBookingData.meetingLink));
+    assert.ok(html.includes('View My Bookings on Foundarly'));
+    assert.ok(html.includes('5 minutes before'));
     assert.ok(html.includes('https://www.foundarlybusinessworld.in/my-bookings'));
+    assert.ok(!html.includes('/meeting/'), 'Payment confirmation email must not expose raw /meeting/ link');
 
     assert.ok(text.includes('Payment Confirmation – Foundarly'));
     assert.ok(text.includes('₹2500'));
     assert.ok(text.includes('UPI-TXN-998877665544'));
+    assert.ok(text.includes('https://www.foundarlybusinessworld.in/my-bookings'));
+    assert.ok(!text.includes('/meeting/'));
   });
 
   test('10. Email Verification & Password Reset Action Buttons', () => {
@@ -588,6 +672,7 @@ describe('Foundarly Email Notification System & Link Verification Suite', () => 
       '/',
       '/my-bookings',
       '/consultant/dashboard',
+      '/admin/reschedules',
       '/consultants',
       '/login',
       '/reset-password',

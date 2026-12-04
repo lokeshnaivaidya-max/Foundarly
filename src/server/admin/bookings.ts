@@ -2,7 +2,10 @@ import dotenv from 'dotenv';
 import { createClient } from '@supabase/supabase-js';
 import { isAllowedAdminEmail, isDeveloperAdmin } from '../../lib/authorization.js';
 import { getCanonicalBookingStatus } from '../../utils/bookingLifecycle.js';
-import { syncEligibleCompletedBookings } from '../bookingCompletion.js';
+import {
+  fetchActiveRescheduleBookingIds,
+  syncEligibleCompletedBookings,
+} from '../bookingCompletion.js';
 import { normalizeTimeSlot } from '../../utils/timeSlots.js';
 import { sendEmail, getSmtpConfig } from '../mailer.js';
 import {
@@ -128,7 +131,7 @@ export function resolveAdminBookingRoute(req: AdminRequestLike): {
   return { action: 'unknown', bookingId };
 }
 
-function getStrictServiceRoleClient(): any | null {
+export function getStrictServiceRoleClient(): any | null {
   const supabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
   const serviceRoleKey =
     process.env.SUPABASE_SERVICE_ROLE_KEY ||
@@ -149,7 +152,7 @@ function getStrictServiceRoleClient(): any | null {
   });
 }
 
-async function defaultAuthenticateAdmin(
+export async function defaultAuthenticateAdmin(
   req: AdminRequestLike,
   supabaseAdminClient: any
 ): Promise<
@@ -231,7 +234,7 @@ async function defaultAuthenticateAdmin(
   return { ok: true, user, profile: profile || { role: isDevAdmin ? 'developer_admin' : 'super_admin' } };
 }
 
-function resolveSiteUrl(req: AdminRequestLike): string {
+export function resolveSiteUrl(req: AdminRequestLike): string {
   const configured = (process.env.APP_URL || process.env.SITE_URL || process.env.VITE_SITE_URL || '').trim();
   if (configured && configured.startsWith('http')) {
     return configured.replace(/\/+$/, '');
@@ -262,6 +265,15 @@ const OPTIONAL_BOOKING_WORKFLOW_COLUMNS = new Set([
   'client_email_error',
   'admin_schedule_notes',
   'rejection_reason',
+  'meeting_started_at',
+  'meeting_ended_at',
+  'original_date',
+  'original_time',
+  'reschedule_status',
+  'reschedule_requested_by',
+  'reschedule_reason',
+  'reschedule_requested_at',
+  'reschedule_count',
 ]);
 
 function extractMissingBookingColumn(error: any): string | null {
@@ -279,7 +291,7 @@ function extractMissingBookingColumn(error: any): string | null {
   return null;
 }
 
-async function getLatestUpiPayment(supabaseAdminClient: any, bookingId: string): Promise<any | null> {
+export async function getLatestUpiPayment(supabaseAdminClient: any, bookingId: string): Promise<any | null> {
   try {
     let q = supabaseAdminClient
       .from('upi_payments')
@@ -323,7 +335,7 @@ async function getLatestUpiPaymentsMap(supabaseAdminClient: any): Promise<Map<st
   return map;
 }
 
-async function resolveConsultantForBooking(
+export async function resolveConsultantForBooking(
   supabaseAdminClient: any,
   bookingRow: any
 ): Promise<any | null> {
@@ -361,7 +373,7 @@ async function resolveConsultantForBooking(
   return consultant || null;
 }
 
-function defaultBuildWorkflowDeps(req: AdminRequestLike, supabaseAdminClient: any): BookingWorkflowDeps {
+export function defaultBuildWorkflowDeps(req: AdminRequestLike, supabaseAdminClient: any): BookingWorkflowDeps {
   const smtpConfig = getSmtpConfig();
   const siteUrl = resolveSiteUrl(req);
 
@@ -654,7 +666,17 @@ export function createAdminBookingsHandler(customDeps?: Partial<AdminBookingsHan
           upi_payment: b.upi_payment ?? upiPaymentsMap.get(b.id) ?? null,
         }));
 
-        const { bookings: syncedBookings } = await syncEligibleCompletedBookings(supabaseAdminClient, rawFormatted);
+        const activeRescheduleBookingIds = await fetchActiveRescheduleBookingIds(supabaseAdminClient);
+        const enrichedRaw = rawFormatted.map((b: any) => ({
+          ...b,
+          has_active_reschedule: activeRescheduleBookingIds.has(String(b.id)),
+        }));
+        const { bookings: syncedBookings } = await syncEligibleCompletedBookings(
+          supabaseAdminClient,
+          enrichedRaw,
+          new Date(),
+          { activeRescheduleBookingIds }
+        );
         let formatted = syncedBookings;
 
         if (statusFilter && statusFilter !== 'all') {

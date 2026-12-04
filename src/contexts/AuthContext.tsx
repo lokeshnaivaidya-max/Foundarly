@@ -368,15 +368,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
         if (currentSession?.user) {
+          const prevUserId = activeUserRef.current?.id;
+          if (prevUserId && prevUserId !== currentSession.user.id) {
+            profileResolvedRef.current = null;
+            setProfile(null);
+          }
           applyAuth(currentSession, currentSession.user);
           setAuthError(null);
-          // Skip if already authoritatively resolved to avoid loading flash
           if (shouldSkipResolution(currentSession.user.id)) {
+            if (isMountedRef.current) setLoading(false);
             return;
           }
-          if (!activeUserRef.current || !profileResolvedRef.current) {
-            setLoading(true);
-          }
+          if (!activeUserRef.current || !profileResolvedRef.current) setLoading(true);
           await resolveProfile(currentSession.user.id, currentSession.user);
         }
         initialAuthProcessedRef.current = true;
@@ -424,6 +427,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     });
 
+    // Immediately begin authoritative profile resolution from synchronous stored session
+    // instead of waiting up to 3s for supabase.auth.getSession() / INITIAL_SESSION.
+    if (initialSession?.user?.id) {
+      void resolveProfile(initialSession.user.id, initialSession.user);
+    }
+
     // Step 2: Authoritative session check via getSession raced with timeout
     withDbTimeout(
       supabase.auth.getSession(),
@@ -436,6 +445,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setAuthError(error.message);
       }
       if (data?.session?.user) {
+        const prevUserId = activeUserRef.current?.id;
+        if (prevUserId && prevUserId !== data.session.user.id) {
+          profileResolvedRef.current = null;
+          setProfile(null);
+        }
         applyAuth(data.session, data.session.user);
         setAuthError(null);
         if (!shouldSkipResolution(data.session.user.id) && !resolveInFlightRef.current) {
@@ -460,8 +474,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
         if (isExplicitAuthFailure) {
           secureLog.info('[AuthContext] Session expired or refresh token revoked; clearing stale session');
-          safeLocalStorage.removeItem(PRIMARY_AUTH_KEY);
-          safeLocalStorage.removeItem(FALLBACK_AUTH_KEY);
+          try {
+            if (typeof window !== 'undefined' && window.localStorage) {
+              window.localStorage.removeItem(PRIMARY_AUTH_KEY);
+              window.localStorage.removeItem(FALLBACK_AUTH_KEY);
+            }
+          } catch {
+            // ignore
+          }
+          purgeCachedProfile(activeUserRef.current?.id);
+          profileResolvedRef.current = null;
           applyAuth(null, null);
           setProfile(null);
         } else {
@@ -648,26 +670,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           return resolvedDevProfile;
         }
 
-        // Fetch DB profile AND consultant rescues CONCURRENTLY — the old
-        // sequential chain blocked every dashboard behind a (sometimes hanging)
-        // RLS-evaluated profiles query. Both rescue paths run against the same
-        // data the sequential checks used, just in parallel with each other.
+        // Fetch minimal DB profile columns AND consultant lookups concurrently
+        // with tight timeouts so role detection commits cleanly without blocking
+        // behind slow secondary writes or unrelated table scans.
         const dbQueryPromise = supabase
           .from('profiles')
-          .select('*')
+          .select('id, role, full_name')
           .eq('id', userId)
           .maybeSingle();
 
         const timeoutPromise = new Promise<{ data: null; error: Error }>((resolve) =>
-          setTimeout(() => resolve({ data: null, error: new Error('Profile fetch timeout') }), 6000)
+          setTimeout(() => resolve({ data: null, error: new Error('Profile fetch timeout') }), 3000)
         );
 
-        // Consultants rescue — fast server-side (~0.4s). Returns a definitive
-        // outcome so a clean 200-empty response (revocation evidence) can be
-        // distinguished from a timeout or network error.
-        // ONLY match by authenticated user_id — never by email. Email-based
-        // matching would grant consultant status to any account whose email
-        // happens to match a consultant record, which misclassifies clients.
         const consultantRescuePromise = (async () => {
           try {
             let q: any = supabase
@@ -680,7 +695,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             }
             const outcome = await Promise.race([
               q.limit(1),
-              new Promise<null>((r) => setTimeout(() => r(null), 3000)),
+              new Promise<null>((r) => setTimeout(() => r(null), 2500)),
             ]);
             if (!outcome) return { matched: null as null, definitivelyEmpty: false };
             const outcomeWithData = outcome as { data?: Array<{ id: string; name: string | null; email?: string | null; user_id: string | null; is_active?: boolean }>; error?: any };
@@ -695,8 +710,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           }
         })();
 
-        // Approved application rescue — needed to elevate an account with
-        // an approved consultant application or pending linking.
+        // Start approved application check in parallel, but only await it when
+        // primary profiles/consultants lookups didn't already confirm a consultant or admin.
         const applicationRescuePromise = (async () => {
           if (!userEmail || !emailVerified) return null;
           try {
@@ -708,7 +723,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 .eq('status', 'approved')
                 .order('created_at', { ascending: false })
                 .limit(1),
-              new Promise<{ data: null }>((r) => setTimeout(() => r({ data: null }), 4000)),
+              new Promise<{ data: null }>((r) => setTimeout(() => r({ data: null }), 2000)),
             ]);
             if (!outcome) return null;
             const out = outcome as { data?: Array<{ id: string; name: string; email: string }> };
@@ -718,10 +733,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           }
         })();
 
-        const [profilesOut, initialConsultantOut, approvedApp] = await Promise.all([
+        const [profilesOut, initialConsultantOut] = await Promise.all([
           Promise.race([dbQueryPromise, timeoutPromise]),
           consultantRescuePromise,
-          applicationRescuePromise,
         ]);
         let consultantOut = initialConsultantOut;
         const { data, error: profileFetchError } = profilesOut;
@@ -767,56 +781,39 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             role: 'developer_admin',
             full_name: profileData?.full_name || targetUser?.user_metadata?.full_name || 'Developer Admin',
           };
-          if (!data || data.role !== 'developer_admin') {
-            // BEST-EFFORT PROFILE SYNC — never discard a successful
-            // developer_admin resolution because the upsert hung or failed.
-            try {
-              const { error: upsertErr } = await withDbTimeout(
-                supabase.from('profiles').upsert({
-                  id: userId,
-                  role: 'developer_admin',
-                  full_name: resolvedDevProfile.full_name,
-                }),
-                'developer_admin profile upsert'
-              );
-              if (upsertErr) {
-                secureLog.warn('[AuthContext] Failed to upsert developer_admin profile:', {
-                  correlationId,
-                  userId,
-                  error: upsertErr?.message || String(upsertErr),
-                });
-              }
-            } catch (upsertFailure) {
-              secureLog.warn(
-                '[AuthContext] Developer_admin profile upsert did not complete; resolution preserved',
-                {
-                  correlationId,
-                  userId,
-                  error: upsertFailure instanceof Error ? upsertFailure.message : String(upsertFailure),
-                }
-              );
-            }
-          }
           setCachedProfile(userId, resolvedDevProfile);
           setProfile(resolvedDevProfile);
           profileResolvedRef.current = { userId, role: 'developer_admin', resolvedAt: Date.now() };
           secureLog.info('[AuthContext] fetchProfile: resolved role=developer_admin');
+          if (!data || data.role !== 'developer_admin') {
+            void (async () => {
+              try {
+                await withDbTimeout(
+                  supabase.from('profiles').upsert({
+                    id: userId,
+                    role: 'developer_admin',
+                    full_name: resolvedDevProfile.full_name,
+                  }),
+                  'developer_admin profile upsert'
+                );
+              } catch {
+                // Non-blocking sync; resolution already preserved
+              }
+            })();
+          }
           return resolvedDevProfile;
         }
 
         // 5. Consultant check:
-        // A user is a consultant if:
-        // - They have a linked consultant record matching their user_id or verified email (active or draft)
-        // - OR they have an approved application in consultant_applications
-        // Publication state (is_active) controls public directory listing on the Experts page,
-        // NOT private dashboard access or account authorization.
-        // If consultant record was deleted and no approved application exists, they are strictly client.
-        const isMatchedConsultant = Boolean(
+        // Only await applicationRescuePromise if consultants table did not already match.
+        const isDirectMatchedConsultant = Boolean(
           consultantOut?.matched &&
           (consultantOut.matched.user_id === userId ||
             (userEmail && emailVerified && consultantOut.matched.email?.toLowerCase().trim() === userEmail.toLowerCase().trim()))
         );
+        const approvedApp = isDirectMatchedConsultant ? null : await applicationRescuePromise;
 
+        const isMatchedConsultant = isDirectMatchedConsultant;
         let hasLinkedConsultantRecord = Boolean(
           isMatchedConsultant || (approvedApp && emailVerified)
         );
@@ -856,7 +853,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               }
               if (accessToken) {
                 const controller = new AbortController();
-                const timeoutId = setTimeout(() => controller.abort(), 2000);
+                const timeoutId = setTimeout(() => controller.abort(), 1800);
                 const meRes = await fetch('/api/consultant/me', {
                   headers: { Authorization: `Bearer ${accessToken}` },
                   signal: controller.signal,
@@ -903,70 +900,60 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             full_name: consultantName || targetUser?.user_metadata?.full_name || 'Consultant',
           };
 
-          // Immediately commit consultant role to state and cache so UI switches
-          // synchronously without waiting on secondary database writes or network roundtrips
+          // Immediately commit consultant role and return before any secondary
+          // profile upserts or self-heal calls so navigation & routes switch immediately.
           setCachedProfile(userId, consultantProfile);
           setProfile(consultantProfile);
           profileResolvedRef.current = { userId, role: 'consultant', resolvedAt: Date.now() };
           secureLog.info('[AuthContext] fetchProfile: resolved role=consultant', { correlationId, userId });
 
-          if (!profileData || profileData.role !== 'consultant') {
-            try {
-              const { error: upsertErr } = await withDbTimeout(
-                supabase.from('profiles').upsert({
-                  id: userId,
-                  full_name: consultantProfile.full_name,
-                  role: 'consultant',
-                }),
-                'consultant profile upsert'
-              );
-              if (upsertErr) {
-                secureLog.warn('[AuthContext] Failed to upsert consultant profile:', {
-                  correlationId,
-                  userId,
-                  error: upsertErr?.message || String(upsertErr),
-                });
-              }
-            } catch (upsertFailure) {
-              secureLog.warn(
-                '[AuthContext] Consultant profile upsert did not complete; resolution preserved',
-                {
-                  correlationId,
-                  userId,
-                  error: upsertFailure instanceof Error ? upsertFailure.message : String(upsertFailure),
-                }
-              );
-            }
-          }
-
+          const needsProfileUpsert = !profileData || profileData.role !== 'consultant';
           const needsConsultantSelfHeal = Boolean(
-            !consultantOut?.matched?.user_id ||
-            consultantOut.matched.user_id !== userId
+            !profilesLookupFailed &&
+            (!consultantOut?.matched?.user_id || consultantOut.matched.user_id !== userId)
           );
 
-          if (!profilesLookupFailed && needsConsultantSelfHeal) {
-            try {
-              let accessToken = activeSessionRef.current?.access_token || null;
-              if (!accessToken) {
-                const sessionResult = await withDbTimeout(
-                  supabase.auth.getSession(),
-                  'auth session lookup',
-                  1500
-                ).catch(() => null);
-                accessToken = sessionResult?.data?.session?.access_token ?? null;
+          if (needsProfileUpsert || needsConsultantSelfHeal) {
+            void (async () => {
+              if (needsProfileUpsert) {
+                try {
+                  await withDbTimeout(
+                    supabase.from('profiles').upsert({
+                      id: userId,
+                      full_name: consultantProfile.full_name,
+                      role: 'consultant',
+                    }),
+                    'consultant profile upsert'
+                  );
+                } catch {
+                  // Non-blocking sync; resolution preserved
+                }
               }
-              if (accessToken) {
-                const controller = new AbortController();
-                const timeoutId = setTimeout(() => controller.abort(), 2500);
-                await fetch('/api/consultant/me', {
-                  headers: { Authorization: `Bearer ${accessToken}` },
-                  signal: controller.signal,
-                }).catch(() => null);
-                clearTimeout(timeoutId);
+              if (needsConsultantSelfHeal) {
+                try {
+                  let accessToken = activeSessionRef.current?.access_token || null;
+                  if (!accessToken) {
+                    const sessionResult = await withDbTimeout(
+                      supabase.auth.getSession(),
+                      'auth session lookup',
+                      1500
+                    ).catch(() => null);
+                    accessToken = sessionResult?.data?.session?.access_token ?? null;
+                  }
+                  if (accessToken) {
+                    const controller = new AbortController();
+                    const timeoutId = setTimeout(() => controller.abort(), 2000);
+                    await fetch('/api/consultant/me', {
+                      headers: { Authorization: `Bearer ${accessToken}` },
+                      signal: controller.signal,
+                    }).catch(() => null);
+                    clearTimeout(timeoutId);
+                  }
+                } catch (healErr) {
+                  console.warn('[AuthContext] Consultant self-heal notice:', healErr);
+                }
               }
-            } catch (healErr) {
-              console.warn('[AuthContext] Consultant self-heal notice:', healErr);
-            }
+            })();
           }
 
           return consultantProfile;

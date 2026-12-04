@@ -1,7 +1,10 @@
 import dotenv from 'dotenv';
 import { createClient } from '@supabase/supabase-js';
 import { secureLog } from '../../utils/security.js';
-import { syncEligibleCompletedBookings } from '../bookingCompletion.js';
+import {
+  fetchActiveRescheduleBookingIds,
+  syncEligibleCompletedBookings,
+} from '../bookingCompletion.js';
 
 dotenv.config();
 
@@ -139,9 +142,17 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
       });
     }
 
+    const dbClientForSync = hasServiceRoleKey ? supabaseAdminClient : activeDbClient;
+    const activeRescheduleBookingIds = await fetchActiveRescheduleBookingIds(dbClientForSync);
+    const enrichedBookings = (bookings || []).map((b: any) => ({
+      ...b,
+      has_active_reschedule: activeRescheduleBookingIds.has(String(b.id)),
+    }));
     const { bookings: syncedBookings } = await syncEligibleCompletedBookings(
-      hasServiceRoleKey ? supabaseAdminClient : activeDbClient,
-      bookings || []
+      dbClientForSync,
+      enrichedBookings,
+      new Date(),
+      { activeRescheduleBookingIds }
     );
 
     return res.status(200).json({

@@ -1,4 +1,8 @@
-import { evaluateBookingAutoCompletion, type BookingAutoCompletionEvaluation } from '../utils/bookingLifecycle.js';
+import {
+  evaluateBookingAutoCompletion,
+  type BookingAutoCompletionEvaluation,
+  type BookingLifecycleEvalOptions,
+} from '../utils/bookingLifecycle.js';
 
 export interface BookingCompletionAuditRow {
   id: string;
@@ -17,9 +21,52 @@ export interface BookingCompletionSyncResult<T extends Record<string, any>> {
   skippedIds: string[];
 }
 
+export interface ScheduledCompletionCronResult {
+  success: boolean;
+  inspectedCount: number;
+  eligibleCount: number;
+  completedCount: number;
+  completedIds: string[];
+  skippedActiveRescheduleCount: number;
+  timestamp: string;
+}
+
+/**
+ * Fetches booking IDs that currently have an active reschedule request
+ * (`pending_review` or `awaiting_consultant_confirmation`).
+ * Gracefully returns an empty set if the `reschedule_requests` migration has not yet run.
+ */
+export async function fetchActiveRescheduleBookingIds(supabaseClient: any): Promise<Set<string>> {
+  const activeIds = new Set<string>();
+  if (!supabaseClient || typeof supabaseClient.from !== 'function') {
+    return activeIds;
+  }
+
+  try {
+    const query = supabaseClient
+      .from('reschedule_requests')
+      .select('booking_id, status')
+      .in('status', ['pending_review', 'awaiting_consultant_confirmation']);
+
+    const { data, error } = await Promise.resolve(query);
+    if (!error && Array.isArray(data)) {
+      for (const row of data) {
+        if (row?.booking_id) {
+          activeIds.add(String(row.booking_id));
+        }
+      }
+    }
+  } catch {
+    // Non-fatal: table may not exist in older schemas
+  }
+
+  return activeIds;
+}
+
 export function buildBookingCompletionAuditReport(
   bookings: Array<Record<string, any>>,
-  referenceNow: Date = new Date()
+  referenceNow: Date = new Date(),
+  options?: BookingLifecycleEvalOptions
 ): {
   totalInspected: number;
   eligibleCount: number;
@@ -27,7 +74,7 @@ export function buildBookingCompletionAuditReport(
   rows: BookingCompletionAuditRow[];
 } {
   const rows: BookingCompletionAuditRow[] = (bookings || []).map((b) => {
-    const evalRes: BookingAutoCompletionEvaluation = evaluateBookingAutoCompletion(b, referenceNow);
+    const evalRes: BookingAutoCompletionEvaluation = evaluateBookingAutoCompletion(b, referenceNow, options);
     return {
       id: String(b?.id || ''),
       currentStatus: String(b?.status || ''),
@@ -51,7 +98,8 @@ export function buildBookingCompletionAuditReport(
 /**
  * Idempotently transitions eligible bookings to `status: 'completed'` once both:
  * 1. The scheduled session end time has elapsed, AND
- * 2. The full 7-day post-session window has elapsed.
+ * 2. The full 7-day post-session window has elapsed,
+ * AND no active pending reschedule request exists.
  *
  * Updates ONLY `status` (plus `updated_at` if present), guarded with `.in('status', ['scheduled', 'confirmed'])`
  * so repeated invocations never mutate unrelated columns, delete rows, or re-trigger notifications.
@@ -59,7 +107,8 @@ export function buildBookingCompletionAuditReport(
 export async function syncEligibleCompletedBookings<T extends Record<string, any>>(
   supabaseClient: any,
   bookings: T[],
-  referenceNow: Date = new Date()
+  referenceNow: Date = new Date(),
+  options?: BookingLifecycleEvalOptions
 ): Promise<BookingCompletionSyncResult<T>> {
   if (!Array.isArray(bookings) || bookings.length === 0) {
     return { bookings: [], eligibleIds: [], updatedIds: [], skippedIds: [] };
@@ -71,7 +120,7 @@ export async function syncEligibleCompletedBookings<T extends Record<string, any
 
   for (const booking of bookings) {
     const id = booking?.id ? String(booking.id) : '';
-    const evaluation = evaluateBookingAutoCompletion(booking, referenceNow);
+    const evaluation = evaluateBookingAutoCompletion(booking, referenceNow, options);
     if (id && evaluation.eligible) {
       eligibleSet.add(id);
       eligibleIds.push(id);
@@ -149,3 +198,80 @@ export async function syncEligibleCompletedBookings<T extends Record<string, any
     skippedIds,
   };
 }
+
+/**
+ * Automated server-side cron job runner that inspects ONLY `scheduled` / `confirmed` bookings,
+ * enriches verified UPI payment records & active reschedule exclusions, and transitions expired
+ * 7-day post-session bookings to `completed` without requiring anyone to visit the website.
+ */
+export async function runScheduledBookingCompletionCron(
+  supabaseClient: any,
+  referenceNow: Date = new Date()
+): Promise<ScheduledCompletionCronResult> {
+  if (!supabaseClient || typeof supabaseClient.from !== 'function') {
+    throw new Error('Supabase service client is required to run booking completion cron.');
+  }
+
+  const { data: candidates, error } = await supabaseClient
+    .from('bookings')
+    .select('*')
+    .in('status', ['scheduled', 'confirmed']);
+
+  if (error) {
+    throw new Error(error.message || 'Failed to query candidate scheduled bookings.');
+  }
+
+  const rows = Array.isArray(candidates) ? candidates : [];
+  const candidateIds = rows.map((r: any) => r?.id).filter(Boolean);
+
+  const upiMap = new Map<string, any>();
+  if (candidateIds.length > 0) {
+    try {
+      let upiQuery = supabaseClient
+        .from('upi_payments')
+        .select('booking_id, status, verified_at, created_at')
+        .in('booking_id', candidateIds);
+      if (typeof upiQuery?.order === 'function') {
+        upiQuery = upiQuery.order('created_at', { ascending: false });
+      }
+      const { data: upiRows, error: upiErr } = await Promise.resolve(upiQuery);
+      if (!upiErr && Array.isArray(upiRows)) {
+        for (const p of upiRows) {
+          if (p?.booking_id && !upiMap.has(String(p.booking_id))) {
+            upiMap.set(String(p.booking_id), p);
+          }
+        }
+      }
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  const activeRescheduleBookingIds = await fetchActiveRescheduleBookingIds(supabaseClient);
+
+  const enriched = rows.map((row: any) => ({
+    ...row,
+    upi_payment: row.upi_payment ?? upiMap.get(String(row.id)) ?? null,
+    has_active_reschedule: activeRescheduleBookingIds.has(String(row.id)),
+  }));
+
+  const skippedActiveRescheduleCount = enriched.filter((b: any) => {
+    const withoutFlag = evaluateBookingAutoCompletion({ ...b, has_active_reschedule: false, reschedule_status: null }, referenceNow);
+    return withoutFlag.eligible && (activeRescheduleBookingIds.has(String(b.id)) || Boolean(b.has_active_reschedule));
+  }).length;
+
+  const syncRes = await syncEligibleCompletedBookings(supabaseClient, enriched, referenceNow, {
+    activeRescheduleBookingIds,
+  });
+
+  return {
+    success: true,
+    inspectedCount: enriched.length,
+    eligibleCount: syncRes.eligibleIds.length,
+    completedCount: syncRes.updatedIds.length,
+    completedIds: syncRes.updatedIds,
+    skippedActiveRescheduleCount,
+    timestamp: referenceNow.toISOString(),
+  };
+}
+

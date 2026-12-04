@@ -8,6 +8,7 @@ import {
   validateConfirmedBookingConflicts,
   getNowInIST,
 } from "@/utils/timeSlots";
+import { reschedulesService } from "./reschedules";
 
 export interface DashboardStats {
   total_bookings: number;
@@ -366,90 +367,42 @@ export const consultantDashboardService = {
     }
   },
 
-  // Request reschedule
+  // Request reschedule via admin-controlled /api/reschedules workflow
   async requestReschedule(
     bookingId: string,
-    userId: string,
+    _userId: string,
     reason: string,
     newDate: string,
     newTime: string
-  ): Promise<{ success: boolean; error?: string }> {
-    // Read original values first
-    const { data: existing } = await supabase
-      .from("bookings")
-      .select("date, time")
-      .eq("id", bookingId)
-      .maybeSingle();
-
-    const { error } = await supabase
-      .from("bookings")
-      .update({
-        reschedule_requested_by: userId,
-        reschedule_requested_at: new Date().toISOString(),
-        reschedule_reason: reason,
-        reschedule_status: "requested",
-        original_date: existing?.date || null,
-        original_time: existing?.time || null,
-      })
-      .eq("id", bookingId);
-
-    if (error) {
-      console.error("Error requesting reschedule:", error);
-      return { success: false, error: error.message };
-    }
-
-    return { success: true };
+  ): Promise<{ success: boolean; error?: string; message?: string }> {
+    return reschedulesService.requestReschedule({
+      bookingId,
+      proposedDate: newDate,
+      proposedTime: newTime,
+      reason,
+    });
   },
 
-  // Approve reschedule (for the other party)
+  // Direct consultant reschedule approvals are disabled; Foundarly Admin coordinates & approves
   async approveReschedule(
-    bookingId: string,
-    newDate: string,
-    newTime: string
+    _bookingId: string,
+    _newDate: string,
+    _newTime: string
   ): Promise<{ success: boolean; error?: string }> {
-    const { data: existing } = await supabase
-      .from("bookings")
-      .select("reschedule_count")
-      .eq("id", bookingId)
-      .maybeSingle();
-
-    const currentCount = existing?.reschedule_count || 0;
-
-    const { error } = await supabase
-      .from("bookings")
-      .update({
-        date: newDate,
-        time: newTime,
-        reschedule_status: "approved",
-        reschedule_count: currentCount + 1,
-      })
-      .eq("id", bookingId);
-
-    if (error) {
-      console.error("Error approving reschedule:", error);
-      return { success: false, error: error.message };
-    }
-
-    return { success: true };
+    return {
+      success: false,
+      error: "Reschedule approvals and schedule changes are managed by Foundarly Admin.",
+    };
   },
 
-  // Reject reschedule
+  // Direct consultant reschedule rejections are disabled; Foundarly Admin reviews & decides
   async rejectReschedule(
-    bookingId: string
+    _bookingId: string
   ): Promise<{ success: boolean; error?: string }> {
-    const { error } = await supabase
-      .from("bookings")
-      .update({
-        reschedule_status: "rejected",
-      })
-      .eq("id", bookingId);
-
-    if (error) {
-      console.error("Error rejecting reschedule:", error);
-      return { success: false, error: error.message };
-    }
-
-    return { success: true };
+    return {
+      success: false,
+      error: "Reschedule rejections are managed by Foundarly Admin.",
+    };
   },
 
   // Get Consultant's self-service availability & original application settings

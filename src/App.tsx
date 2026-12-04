@@ -54,6 +54,7 @@ const AdminTestimonials = lazyWithRetry(() => import("./pages/admin/AdminTestimo
 const AdminConsultants = lazyWithRetry(() => import("./pages/admin/AdminConsultants"), { pageName: "AdminConsultants" });
 const AdminAvailabilityPricing = lazyWithRetry(() => import("./pages/admin/AdminAvailabilityPricing"), { pageName: "AdminAvailabilityPricing" });
 const AdminBookings = lazyWithRetry(() => import("./pages/admin/AdminBookings"), { pageName: "AdminBookings" });
+const AdminReschedules = lazyWithRetry(() => import("./pages/admin/AdminReschedules"), { pageName: "AdminReschedules" });
 const AdminBlog = lazyWithRetry(() => import("./pages/admin/AdminBlog"), { pageName: "AdminBlog" });
 const AdminUsers = lazyWithRetry(() => import("./pages/admin/AdminUsers"), { pageName: "AdminUsers" });
 const AdminSettings = lazyWithRetry(() => import("./pages/admin/AdminSettings"), { pageName: "AdminSettings" });
@@ -220,6 +221,7 @@ const App = () => (
                           <Route path="settings" element={<AdminSettings />} />
                           <Route path="pricing" element={<AdminPricing />} />
                           <Route path="bookings" element={<AdminBookings />} />
+                          <Route path="reschedules" element={<AdminReschedules />} />
                           <Route path="payouts" element={<AdminPayouts />} />
                           <Route path="payments" element={<AdminPayments />} />
                           <Route path="upi-verification" element={<UPIVerification />} />

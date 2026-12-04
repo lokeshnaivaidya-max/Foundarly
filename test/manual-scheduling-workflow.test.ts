@@ -283,18 +283,22 @@ describe('Manual Consultation Booking & Admin Scheduling Workflow', () => {
     assert.equal(getCanonicalBookingStatus(updated), 'meeting_scheduled');
     assert.equal(getBookingStatusLabel(updated), 'Meeting Scheduled');
 
-    // Emails sent to both consultant and client
+    // Emails sent to both consultant and client (ISSUE 3: no raw advance /meeting/ URLs)
     const emails = harness.getSentEmails();
     assert.equal(emails.length, 2);
     assert.equal(emails[0].to, 'kavita.rao@foundarly.test');
     assert.ok(emails[0].html.includes('June 15, 2099'));
     assert.ok(emails[0].html.includes('03:30 PM (IST)'));
-    assert.ok(emails[0].html.includes(`https://www.foundarlybusinessworld.in/meeting/foundarly-${BOOKING_ID}`));
+    assert.ok(emails[0].html.includes(`foundarly-${BOOKING_ID}`));
+    assert.ok(emails[0].html.includes('https://www.foundarlybusinessworld.in/consultant/dashboard'));
+    assert.ok(!emails[0].html.includes('/meeting/'), 'Consultant advance schedule email must not expose raw /meeting/ link');
     assert.ok(emails[0].text.includes('Aarav Mehta'));
     assert.ok(emails[0].text.includes('+91 9876543210'));
 
     assert.equal(emails[1].to, 'aarav@example.com');
     assert.ok(emails[1].html.includes('03:30 PM (IST)'));
+    assert.ok(emails[1].html.includes('https://www.foundarlybusinessworld.in/my-bookings'));
+    assert.ok(!emails[1].html.includes('/meeting/'), 'Client advance schedule email must not expose raw /meeting/ link');
 
     // Resubmitting identical date & time is idempotent and sends ZERO duplicate emails
     const duplicateSubmit = await scheduleBookingWorkflow(harness.deps, {
@@ -515,8 +519,13 @@ describe('Manual Consultation Booking & Admin Scheduling Workflow', () => {
       meetingLink: `https://www.foundarlybusinessworld.in/meeting/foundarly-${BOOKING_ID}`,
     });
     assert.ok(consHtml.includes('10:00 AM (IST)'));
-    assert.ok(consText.includes('HOW TO JOIN:'));
+    assert.ok(consHtml.includes('Open Consultant Dashboard'));
+    assert.ok(!consHtml.includes('/meeting/'));
+    assert.ok(consText.includes('HOW TO ACCESS THE MEETING ON FOUNDARLY:'));
+    assert.ok(!consText.includes('/meeting/'));
     assert.ok(userHtml.includes('June 15, 2099'));
+    assert.ok(userHtml.includes('Access Meeting on Foundarly'));
+    assert.ok(!userHtml.includes('/meeting/'));
   });
 
   it('9. Admin IST date/time validation accepts near-future IST slots, handles UTC midnight rollover, and avoids browser-timezone date shifts', async () => {

@@ -83,7 +83,29 @@
       "permanent": true
     }
   ],
+  "crons": [
+    {
+      "path": "/api/cron/complete-bookings",
+      "schedule": "30 18 * * *"
+    }
+  ],
   "rewrites": [
+    {
+      "source": "/api/cron/complete-bookings",
+      "destination": "/api/health?action=cron-complete-bookings"
+    },
+    {
+      "source": "/api/reschedules",
+      "destination": "/api/reschedules"
+    },
+    {
+      "source": "/api/admin/reschedules",
+      "destination": "/api/reschedules?scope=admin"
+    },
+    {
+      "source": "/api/admin/reschedules/:id/:action",
+      "destination": "/api/reschedules?scope=admin&id=:id&action=:action"
+    },
     {
       "source": "/api/admin/bookings",
       "destination": "/api/admin/bookings"

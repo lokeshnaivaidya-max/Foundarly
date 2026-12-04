@@ -221,6 +221,15 @@ export interface Database {
           client_email_error?: string | null
           admin_schedule_notes?: string | null
           rejection_reason?: string | null
+          meeting_started_at?: string | null
+          meeting_ended_at?: string | null
+          original_date?: string | null
+          original_time?: string | null
+          reschedule_status?: string | null
+          reschedule_requested_by?: string | null
+          reschedule_reason?: string | null
+          reschedule_requested_at?: string | null
+          reschedule_count?: number | null
           created_at: string
           updated_at?: string
         }
@@ -255,6 +264,15 @@ export interface Database {
           client_email_error?: string | null
           admin_schedule_notes?: string | null
           rejection_reason?: string | null
+          meeting_started_at?: string | null
+          meeting_ended_at?: string | null
+          original_date?: string | null
+          original_time?: string | null
+          reschedule_status?: string | null
+          reschedule_requested_by?: string | null
+          reschedule_reason?: string | null
+          reschedule_requested_at?: string | null
+          reschedule_count?: number | null
           created_at?: string
           updated_at?: string
         }
@@ -289,6 +307,108 @@ export interface Database {
           client_email_error?: string | null
           admin_schedule_notes?: string | null
           rejection_reason?: string | null
+          meeting_started_at?: string | null
+          meeting_ended_at?: string | null
+          original_date?: string | null
+          original_time?: string | null
+          reschedule_status?: string | null
+          reschedule_requested_by?: string | null
+          reschedule_reason?: string | null
+          reschedule_requested_at?: string | null
+          reschedule_count?: number | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      reschedule_requests: {
+        Row: {
+          id: string
+          booking_id: string
+          requested_by_user_id: string | null
+          requester_role: 'client' | 'consultant'
+          client_name: string | null
+          client_email: string | null
+          client_phone: string | null
+          consultant_id: string | null
+          consultant_name: string | null
+          consultant_email: string | null
+          consultant_phone: string | null
+          original_date: string
+          original_time: string
+          proposed_date: string
+          proposed_time: string
+          reason: string
+          status: 'pending_review' | 'awaiting_consultant_confirmation' | 'approved' | 'rejected' | 'cancelled'
+          admin_notes: string | null
+          consultant_confirmed: boolean
+          consultant_confirmed_at: string | null
+          final_date: string | null
+          final_time: string | null
+          rejection_reason: string | null
+          resolved_by: string | null
+          resolved_at: string | null
+          resulting_schedule_version: number | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          booking_id: string
+          requested_by_user_id?: string | null
+          requester_role: 'client' | 'consultant'
+          client_name?: string | null
+          client_email?: string | null
+          client_phone?: string | null
+          consultant_id?: string | null
+          consultant_name?: string | null
+          consultant_email?: string | null
+          consultant_phone?: string | null
+          original_date: string
+          original_time: string
+          proposed_date: string
+          proposed_time: string
+          reason: string
+          status?: 'pending_review' | 'awaiting_consultant_confirmation' | 'approved' | 'rejected' | 'cancelled'
+          admin_notes?: string | null
+          consultant_confirmed?: boolean
+          consultant_confirmed_at?: string | null
+          final_date?: string | null
+          final_time?: string | null
+          rejection_reason?: string | null
+          resolved_by?: string | null
+          resolved_at?: string | null
+          resulting_schedule_version?: number | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          booking_id?: string
+          requested_by_user_id?: string | null
+          requester_role?: 'client' | 'consultant'
+          client_name?: string | null
+          client_email?: string | null
+          client_phone?: string | null
+          consultant_id?: string | null
+          consultant_name?: string | null
+          consultant_email?: string | null
+          consultant_phone?: string | null
+          original_date?: string
+          original_time?: string
+          proposed_date?: string
+          proposed_time?: string
+          reason?: string
+          status?: 'pending_review' | 'awaiting_consultant_confirmation' | 'approved' | 'rejected' | 'cancelled'
+          admin_notes?: string | null
+          consultant_confirmed?: boolean
+          consultant_confirmed_at?: string | null
+          final_date?: string | null
+          final_time?: string | null
+          rejection_reason?: string | null
+          resolved_by?: string | null
+          resolved_at?: string | null
+          resulting_schedule_version?: number | null
           created_at?: string
           updated_at?: string
         }

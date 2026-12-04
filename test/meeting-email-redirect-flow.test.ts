@@ -41,52 +41,68 @@ describe('Meeting Email Link Authentication & Redirect Flow', () => {
   describe('1. Email Template URL Generation Verification', () => {
     const bookingId = '82d23b7a-9c71-4680-a887-b93be7de2a04';
     const meetingRoomId = `foundarly-${bookingId}`;
-    const meetingLink = `https://foundarlybusinessworld.in/meeting/${meetingRoomId}`;
+    const meetingLink = `https://www.foundarlybusinessworld.in/meeting/${meetingRoomId}`;
 
-    it('generates "Open Video Meeting Room" CTA in consultant email matching meeting URL', () => {
+    it('generates "Open Consultant Dashboard" CTA in consultant email without leaking advance /meeting/ URL', () => {
       const emailHtml = generateConsultantEmailHTML({
-        clientName: 'Jane Client',
-        clientEmail: 'jane@example.com',
+        userName: 'Jane Client',
+        userEmail: 'jane@example.com',
         consultantName: 'Dr. John Expert',
         consultantEmail: 'john@expert.com',
         date: '2026-11-10',
         time: '10:00 AM',
+        duration: 60,
         bookingId,
+        meetingRoomId,
         meetingLink,
       });
 
-      assert.match(emailHtml, /Open Video Meeting Room/);
-      assert.match(emailHtml, new RegExp(`href="${meetingLink}"`));
+      assert.match(emailHtml, /Open Consultant Dashboard/);
+      assert.match(emailHtml, /https:\/\/www\.foundarlybusinessworld\.in\/consultant\/dashboard/);
+      assert.ok(emailHtml.includes(meetingRoomId));
+      assert.ok(!emailHtml.includes('/meeting/'), 'Consultant schedule email must not expose raw /meeting/ link in advance');
     });
 
-    it('generates "Join Video Meeting Room" CTA in client email matching identical meeting URL', () => {
+    it('generates "Access Meeting on Foundarly" CTA in client email without leaking advance /meeting/ URL', () => {
       const emailHtml = generateUserEmailHTML({
-        clientName: 'Jane Client',
-        clientEmail: 'jane@example.com',
+        userName: 'Jane Client',
+        userEmail: 'jane@example.com',
         consultantName: 'Dr. John Expert',
         date: '2026-11-10',
         time: '10:00 AM',
+        duration: 60,
         bookingId,
+        meetingRoomId,
         meetingLink,
       });
 
-      assert.match(emailHtml, /Join Video Meeting Room/);
-      assert.match(emailHtml, new RegExp(`href="${meetingLink}"`));
+      assert.match(emailHtml, /Access Meeting on Foundarly/);
+      assert.match(emailHtml, /https:\/\/www\.foundarlybusinessworld\.in\/my-bookings/);
+      assert.ok(emailHtml.includes(meetingRoomId));
+      assert.ok(!emailHtml.includes('/meeting/'), 'Client schedule email must not expose raw /meeting/ link in advance');
     });
 
     it('generates "Rejoin Consultation Room" in 7-day follow-up session completed email', () => {
       const emailHtml = generateSessionCompletedEmailHTML({
-        clientName: 'Jane Client',
-        clientEmail: 'jane@example.com',
+        userName: 'Jane Client',
+        userEmail: 'jane@example.com',
         consultantName: 'Dr. John Expert',
+        recipientRole: 'client',
+        recipientName: 'Jane Client',
+        recipientEmail: 'jane@example.com',
         date: '2026-11-10',
         time: '10:00 AM',
+        sessionDuration: 60,
         bookingId,
+        meetingRoomId,
         meetingLink,
+        rejoinDeadline: '2026-11-17T11:00:00.000Z',
+        rejoinExpiryFormatted: 'November 17, 2026',
+        rejoinDaysRemaining: 7,
       });
 
       assert.match(emailHtml, /Rejoin Consultation Room/);
-      assert.match(emailHtml, new RegExp(`href="${meetingLink}"`));
+      assert.ok(emailHtml.includes(meetingLink));
     });
   });
 

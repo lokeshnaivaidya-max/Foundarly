@@ -2,12 +2,13 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { useAuth, getStoredSession } from "@/contexts/AuthContext";
 import { saveMeetingRedirect, clearMeetingRedirect, buildMeetingLoginUrl } from "@/utils/meetingRedirect";
-import { bookingsService } from "@/services/bookings";
+import { reschedulesService } from "@/services/reschedules";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { SEO } from "@/components/SEO";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { Video, VideoOff, Mic, MicOff, PhoneOff, Monitor, MonitorOff, User, Clock, ArrowLeft, AlertCircle, Copy, Check, Link2, Maximize, Minimize, Settings, Users, X, Calendar, RotateCcw, ShieldAlert, AlertTriangle, Bell, CheckCircle, MessageSquare, Disc, CircleDot, StopCircle, Pause, Play, Download, CheckSquare, FileText } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -25,7 +26,7 @@ import MeetingRecordingModal from "@/components/meeting/MeetingRecordingModal";
 import { MeetingRecorder, RecordingResult, RecordingStatus } from "@/utils/meetingRecorder";
 import { supabase } from "@/lib/supabase";
 import { agoraService, AGORA_CONFIG } from "@/services/agora";
-import { parseBookingDateTime, getCountdownTargetMs } from "@/utils/timeSlots";
+import { parseBookingDateTime, getCountdownTargetMs, getNowInIST } from "@/utils/timeSlots";
 
 export type PresenceStatus = 'Online' | 'Away';
 
@@ -715,6 +716,7 @@ export default function MeetingPage() {
   const [showRescheduleDialog, setShowRescheduleDialog] = useState(false);
   const [rescheduleDate, setRescheduleDate] = useState("");
   const [rescheduleTime, setRescheduleTime] = useState("");
+  const [rescheduleReason, setRescheduleReason] = useState("");
   const [rescheduling, setRescheduling] = useState(false);
 
   const [waitingNotificationSent, setWaitingNotificationSent] = useState(false);
@@ -810,26 +812,10 @@ export default function MeetingPage() {
         (bookingId && hasParticipantJoinedLocal(bookingId, user?.id, user?.email, accessResult.role))
       );
       setHasJoinedBefore(joinedBefore);
-      // Evaluate live session status from both server eligibility and local IST booking timing
-      let effectiveCanJoin = Boolean(accessResult.canJoin);
-      let effectiveStatus = accessResult.sessionStatus as any;
-
-      if (
-        accessResult.booking?.date &&
-        accessResult.booking?.time &&
-        accessResult.booking?.time !== 'Flexible' &&
-        (accessResult.booking?.status === 'scheduled' || accessResult.booking?.status === 'confirmed') &&
-        (accessResult.booking?.payment_status === 'paid' || accessResult.booking?.payment_status === 'verified')
-      ) {
-        const localStatus = getMeetingStatus(accessResult.booking.date, accessResult.booking.time, accessResult.booking.session_duration || 60);
-        if (localStatus === 'live') {
-          effectiveCanJoin = true;
-          effectiveStatus = 'live';
-        }
-      }
-
-      setCanJoin(effectiveCanJoin);
-      setStatus(effectiveStatus);
+      // Strictly enforce server-evaluated meeting access window (no client-clock bypass)
+      setCanJoin(Boolean(accessResult.canJoin));
+      setStatus((accessResult.sessionStatus as any) || 'upcoming');
+      setIsRejoinSession(accessResult.sessionStatus === 'rejoin_eligible');
       setUserRole(accessResult.role || null);
       setFollowUp(accessResult.followUp || null);
 
@@ -1680,7 +1666,12 @@ export default function MeetingPage() {
 
   const handleReschedule = async () => {
     if (!rescheduleDate || !rescheduleTime) {
-      toast.error("Please select both date and time");
+      toast.error("Please select both a preferred date and time");
+      return;
+    }
+
+    if (!rescheduleReason.trim()) {
+      toast.error("Please provide a reason for requesting a reschedule");
       return;
     }
 
@@ -1691,24 +1682,30 @@ export default function MeetingPage() {
 
     setRescheduling(true);
     try {
-      await bookingsService.reschedule(booking.id, rescheduleDate, rescheduleTime);
-      
-      setBooking({
-        ...booking,
-        date: rescheduleDate,
-        time: rescheduleTime,
-        status: 'confirmed'
+      const res = await reschedulesService.requestReschedule({
+        bookingId: booking.id,
+        proposedDate: rescheduleDate,
+        proposedTime: rescheduleTime,
+        reason: rescheduleReason.trim(),
       });
-      
-      setStatus(getMeetingStatus(rescheduleDate, rescheduleTime, booking.session_duration || 60));
+
+      if (!res.success) {
+        toast.error(res.error || "Failed to submit reschedule request");
+        return;
+      }
+
       setShowRescheduleDialog(false);
-      toast.success("Meeting rescheduled successfully!");
-      
+      toast.success(
+        res.message ||
+          "Reschedule request submitted for admin review. Your current confirmed schedule remains active until approved."
+      );
+
       setRescheduleDate("");
       setRescheduleTime("");
-    } catch (error) {
+      setRescheduleReason("");
+    } catch (error: any) {
       console.error("Reschedule error:", error);
-      toast.error("Failed to reschedule meeting");
+      toast.error(error?.message || "Failed to submit reschedule request");
     } finally {
       setRescheduling(false);
     }
@@ -2656,36 +2653,38 @@ export default function MeetingPage() {
                   <p className="font-mono text-sm font-medium">{getCanonicalRoomId(effectiveRoomId, booking)}</p>
                 </div>
 
-                {/* Shareable Link */}
-                <div className="bg-primary/5 border border-primary/20 rounded-lg p-3">
-                  <div className="flex items-center justify-between gap-2 mb-2">
-                    <div className="flex items-center gap-1.5">
-                      <Link2 className="h-3.5 w-3.5 text-primary" />
-                      <p className="text-xs font-medium text-primary">Meeting Link</p>
+                {/* Shareable Link — strictly hidden until the 5-minute join window unlocks */}
+                {(canJoin || isRejoinSession || status === 'live' || status === 'rejoin_eligible') && (
+                  <div className="bg-primary/5 border border-primary/20 rounded-lg p-3">
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <div className="flex items-center gap-1.5">
+                        <Link2 className="h-3.5 w-3.5 text-primary" />
+                        <p className="text-xs font-medium text-primary">Meeting Link</p>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={copyMeetingLink}
+                        className="h-7 px-2 text-xs gap-1.5 hover:bg-primary/10"
+                      >
+                        {linkCopied ? (
+                          <>
+                            <Check className="h-3 w-3 text-green-500" />
+                            <span className="text-green-500">Copied!</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3 w-3" />
+                            <span>Copy</span>
+                          </>
+                        )}
+                      </Button>
                     </div>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={copyMeetingLink}
-                      className="h-7 px-2 text-xs gap-1.5 hover:bg-primary/10"
-                    >
-                      {linkCopied ? (
-                        <>
-                          <Check className="h-3 w-3 text-green-500" />
-                          <span className="text-green-500">Copied!</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="h-3 w-3" />
-                          <span>Copy</span>
-                        </>
-                      )}
-                    </Button>
+                    <p className="font-mono text-xs text-muted-foreground break-all">
+                      {window.location.origin}/meeting/{getCanonicalRoomId(effectiveRoomId, booking)}
+                    </p>
                   </div>
-                  <p className="font-mono text-xs text-muted-foreground break-all">
-                    {window.location.origin}/meeting/{getCanonicalRoomId(effectiveRoomId, booking)}
-                  </p>
-                </div>
+                )}
 
                 {/* Real-time waiting room participant indicator */}
                 {waitingRoomParticipants.length > 0 && (
@@ -2787,6 +2786,18 @@ export default function MeetingPage() {
                 <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 px-4 py-3 text-xs text-muted-foreground">
                   Meeting room access is locked until 5 minutes before the scheduled start time for both client and consultant.
                 </div>
+                {userRole !== 'admin' && booking.status !== 'completed' && booking.status !== 'cancelled' && booking.status !== 'rejected' && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="gap-2 text-xs"
+                    onClick={() => setShowRescheduleDialog(true)}
+                  >
+                    <Calendar className="h-3.5 w-3.5" />
+                    Request Reschedule
+                  </Button>
+                )}
               </motion.div>
             )}
 
@@ -2886,6 +2897,18 @@ export default function MeetingPage() {
                 <p className="text-xs text-muted-foreground">
                   Reuses the original consultation meeting room.
                 </p>
+                {userRole !== 'admin' && booking.status !== 'completed' && booking.status !== 'cancelled' && booking.status !== 'rejected' && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="gap-2 text-xs"
+                    onClick={() => setShowRescheduleDialog(true)}
+                  >
+                    <Calendar className="h-3.5 w-3.5" />
+                    Request Reschedule
+                  </Button>
+                )}
               </motion.div>
             )}
 
@@ -2933,7 +2956,7 @@ export default function MeetingPage() {
                   <p className="text-sm font-medium">This session has ended</p>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  The meeting time has passed. You can reschedule for a new time.
+                  The scheduled time has passed. You can submit a reschedule request for Foundarly admin review.
                 </p>
                 <div className="flex gap-3">
                   <Button 
@@ -2942,13 +2965,13 @@ export default function MeetingPage() {
                     onClick={() => setShowRescheduleDialog(true)}
                   >
                     <Calendar className="h-4 w-4" />
-                    Reschedule
+                    Request Reschedule
                   </Button>
                   <Button 
                     variant="outline" 
                     onClick={() => navigate(dashboardPath)}
                   >
-                    My Bookings
+                    {userRole === 'consultant' ? 'Dashboard' : 'My Bookings'}
                   </Button>
                 </div>
               </motion.div>
@@ -2973,29 +2996,29 @@ export default function MeetingPage() {
         )}
       </div>
 
-      {/* Reschedule Dialog */}
+      {/* Request Reschedule Dialog */}
       <Dialog open={showRescheduleDialog} onOpenChange={setShowRescheduleDialog}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Reschedule Meeting</DialogTitle>
+            <DialogTitle>Request Reschedule</DialogTitle>
             <DialogDescription>
-              Select a new date and time for your consultation session.
+              Propose a preferred new date and time (IST). Your proposed schedule is not confirmed until a Foundarly administrator reviews, coordinates availability, and approves the change.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">
             <div className="space-y-2">
-              <Label htmlFor="reschedule-date">New Date</Label>
+              <Label htmlFor="reschedule-date">Proposed Date</Label>
               <Input
                 id="reschedule-date"
                 type="date"
                 value={rescheduleDate}
                 onChange={(e) => setRescheduleDate(e.target.value)}
-                min={new Date().toISOString().split('T')[0]}
+                min={getNowInIST().dateStr}
                 className="bg-secondary border-border"
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="reschedule-time">New Time</Label>
+              <Label htmlFor="reschedule-time">Proposed Time (IST)</Label>
               <Input
                 id="reschedule-time"
                 type="time"
@@ -3004,9 +3027,20 @@ export default function MeetingPage() {
                 className="bg-secondary border-border"
               />
             </div>
+            <div className="space-y-2">
+              <Label htmlFor="reschedule-reason">Reason / Explanatory Note</Label>
+              <Textarea
+                id="reschedule-reason"
+                placeholder="Please share why you need to reschedule..."
+                value={rescheduleReason}
+                onChange={(e) => setRescheduleReason(e.target.value)}
+                className="bg-secondary border-border"
+                rows={3}
+              />
+            </div>
             <div className="bg-yellow-500/10 border border-yellow-500/30 rounded-lg p-3">
               <p className="text-xs text-yellow-600 dark:text-yellow-400">
-                Note: Please coordinate with your consultant before rescheduling to ensure they're available at the new time.
+                Your existing confirmed session stays active until the administrator confirms your reschedule request.
               </p>
             </div>
           </div>
@@ -3024,7 +3058,7 @@ export default function MeetingPage() {
               className="flex-1 glow-gold"
               disabled={rescheduling}
             >
-              {rescheduling ? "Rescheduling..." : "Confirm New Time"}
+              {rescheduling ? "Submitting..." : "Send Reschedule Request"}
             </Button>
           </div>
         </DialogContent>

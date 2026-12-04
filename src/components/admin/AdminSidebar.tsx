@@ -25,6 +25,7 @@ import {
   CreditCard,
   CheckCircle2,
   CalendarClock,
+  RefreshCw,
 } from "lucide-react";
 import { NavLink } from "@/components/NavLink";
 import {
@@ -65,6 +66,7 @@ export default function AdminSidebar() {
     { title: "Availability & Pricing", url: "/admin/availability-pricing", icon: CalendarClock },
     { title: "Consultant Applications", url: "/admin/consultant-applications", icon: UserPlus },
     { title: "Manage Bookings", url: "/admin/bookings", icon: CalendarCheck },
+    { title: "Reschedules", url: "/admin/reschedules", icon: RefreshCw },
     { title: "Consultant Payouts", url: "/admin/payouts", icon: CreditCard },
     { title: "Payment Records", url: "/admin/payments", icon: DollarSign },
     { title: "UPI Verification", url: "/admin/upi-verification", icon: CheckCircle2 },

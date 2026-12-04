@@ -80,6 +80,12 @@ import { meetingParticipantStorage } from "./src/server/meetingParticipantStorag
 import notesHandler from "./src/server/meeting/notes.js";
 import agoraTokenHandler from "./src/server/meeting/agora-token.js";
 import adminBookingsHandler from "./src/server/admin/bookings.js";
+import reschedulesHandler from "./src/server/reschedules.js";
+import { handleCronCompleteBookings } from "./src/server/diagnostics.js";
+import {
+  fetchActiveRescheduleBookingIds,
+  syncEligibleCompletedBookings,
+} from "./src/server/bookingCompletion.js";
 
 dotenv.config();
 
@@ -1478,204 +1484,18 @@ async function startServer() {
   });
 
   // =========================================================================
-  // RESCHEDULE REQUEST ENDPOINT (CLIENT REQUEST TO CONSULTANT)
+  // RESCHEDULE REQUEST ENDPOINTS (ADMIN-CONTROLLED WORKFLOW)
   // =========================================================================
-  app.post("/api/bookings/reschedule-request", async (req, res) => {
-    const auth = await authenticateSessionUser(req);
-    if (!auth.user) {
-      return res.status(auth.status || 401).json({
-        success: false,
-        error: auth.error || "Authentication required to request a reschedule.",
-        code: "UNAUTHENTICATED",
-      });
-    }
+  app.get("/api/reschedules", (req, res) => {
+    reschedulesHandler(req as any, res as any);
+  });
 
-    const { bookingId, newDate, newTime, reason } = req.body || {};
+  app.post("/api/reschedules", (req, res) => {
+    reschedulesHandler(req as any, res as any);
+  });
 
-    if (!bookingId || !newDate || !newTime || !reason || typeof reason !== "string" || !reason.trim()) {
-      return res.status(400).json({
-        success: false,
-        error: "Booking ID, proposed new date, new time, and reason are required.",
-        code: "MISSING_FIELDS",
-      });
-    }
-
-    // Validate date format and ensure it's not in the past
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(newDate)) {
-      return res.status(400).json({
-        success: false,
-        error: "Invalid date format. Expected YYYY-MM-DD.",
-        code: "INVALID_DATE",
-      });
-    }
-
-    const todayStr = new Date().toISOString().split("T")[0];
-    if (newDate < todayStr) {
-      return res.status(400).json({
-        success: false,
-        error: "Proposed reschedule date cannot be in the past.",
-        code: "PAST_DATE",
-      });
-    }
-
-    try {
-      const token = req.headers.authorization?.replace(/^Bearer\s+/i, '').trim();
-      const clientToUse = (process.env.SUPABASE_SERVICE_ROLE_KEY && process.env.SUPABASE_SERVICE_ROLE_KEY.trim())
-        ? supabaseAdminClient
-        : createClient(
-            process.env.VITE_SUPABASE_URL || "https://rfyxnshvtfswvaogjzwq.supabase.co",
-            process.env.VITE_SUPABASE_ANON_KEY || "sb_publishable_QPkFtczpj8_WzxPf4ZoENw_ZpnfN9vd",
-            {
-              global: {
-                headers: token ? { Authorization: `Bearer ${token}` } : {},
-              },
-              auth: {
-                persistSession: false,
-                autoRefreshToken: false,
-              },
-            }
-          );
-
-      // Fetch booking
-      const { data: booking, error: bErr } = await clientToUse
-        .from("bookings")
-        .select("*, consultants(id, name, email)")
-        .eq("id", bookingId)
-        .maybeSingle();
-
-      if (bErr || !booking) {
-        return res.status(404).json({
-          success: false,
-          error: "Booking record not found.",
-          code: "BOOKING_NOT_FOUND",
-        });
-      }
-
-      // Verify client ownership
-      const user = auth.user;
-      const userEmail = (user.email || "").toLowerCase().trim();
-      const bookingEmail = (booking.email || "").toLowerCase().trim();
-      const isOwner = (booking.user_id && booking.user_id === user.id) || (bookingEmail && userEmail === bookingEmail);
-
-      if (!isOwner && !isAllowedAdminEmail(userEmail)) {
-        return res.status(403).json({
-          success: false,
-          error: "You are not authorized to reschedule this booking.",
-          code: "UNAUTHORIZED_CLIENT",
-        });
-      }
-
-      // Check if already requested or pending
-      if (booking.reschedule_status === "requested" || booking.reschedule_status === "pending") {
-        return res.status(409).json({
-          success: false,
-          error: "A reschedule request is already pending consultant review.",
-          code: "DUPLICATE_REQUEST",
-        });
-      }
-
-      // Format reason to include proposed date and time so all dashboards immediately reflect it
-      const formattedReason = `Proposed: ${newDate} at ${newTime} | Reason: ${reason.trim()}`;
-
-      // Update booking to mark reschedule as requested, PRESERVING original date and time
-      const updatePayload: any = {
-        reschedule_requested_by: user.id,
-        reschedule_requested_at: new Date().toISOString(),
-        reschedule_reason: formattedReason,
-        reschedule_status: "requested",
-        original_date: booking.date,
-        original_time: booking.time,
-        updated_at: new Date().toISOString(),
-      };
-
-      const { data: updatedBooking, error: updErr } = await clientToUse
-        .from("bookings")
-        .update(updatePayload)
-        .eq("id", bookingId)
-        .select()
-        .single();
-
-      if (updErr) {
-        console.warn("[Reschedule Server] Primary update failed, attempting fallback payload:", updErr);
-        const fallbackPayload: any = {
-          reschedule_reason: formattedReason,
-          reschedule_status: "requested",
-          updated_at: new Date().toISOString(),
-        };
-        const { data: fbUpdated, error: fbErr } = await clientToUse
-          .from("bookings")
-          .update(fallbackPayload)
-          .eq("id", bookingId)
-          .select()
-          .single();
-
-        if (fbErr) {
-          return res.status(400).json({
-            success: false,
-            error: updErr.message || fbErr.message || "Failed to submit reschedule request.",
-            code: updErr.code || "UPDATE_FAILED",
-          });
-        }
-      }
-
-      // Notify consultant via email in background with timeout
-      const consultantObj = Array.isArray(booking.consultants) ? booking.consultants[0] : booking.consultants;
-      if (consultantObj?.email) {
-        (async () => {
-          try {
-            const siteUrl = (process.env.APP_URL || process.env.VITE_APP_URL || process.env.VITE_SITE_URL || "https://www.foundarlybusinessworld.in").trim();
-            const dashboardUrl = `${siteUrl}/consultant/dashboard`;
-            const meetingLink = `${siteUrl}/meeting/${booking.meeting_room_id || `foundarly-${booking.id}`}`;
-
-            const reschedulePayload: EmailRescheduleData = {
-              bookingId: booking.id,
-              clientName: booking.name || userEmail,
-              clientEmail: booking.email || userEmail,
-              consultantName: consultantObj.name || "Consultant",
-              consultantEmail: consultantObj.email,
-              originalDate: booking.date,
-              originalTime: booking.time || "10:00 AM",
-              newDate,
-              newTime,
-              reason: reason.trim(),
-              meetingLink,
-              dashboardUrl,
-            };
-
-            const emailHtml = generateRescheduleRequestedEmailHTML(reschedulePayload);
-            const emailText = generateRescheduleRequestedEmailText(reschedulePayload);
-
-            const emailPromise = sendEmail({
-              from: smtpConfig.defaultFrom,
-              to: consultantObj.email,
-              replyTo: booking.email || smtpConfig.replyTo,
-              subject: `Consultation Reschedule Request: ${booking.name || "Client"} - Consultation #${booking.id.slice(0, 8)} | Foundarly`,
-              html: emailHtml,
-              text: emailText,
-            });
-            const timeoutPromise = new Promise<{ success: boolean; error: string }>((resolve) =>
-              setTimeout(() => resolve({ success: false, error: "Email delivery timeout" }), 5000)
-            );
-            await Promise.race([emailPromise, timeoutPromise]);
-          } catch (mErr) {
-            console.warn("[Reschedule Server] Background email notification notice:", mErr);
-          }
-        })();
-      }
-
-      return res.json({
-        success: true,
-        message: "Reschedule request submitted successfully! Your consultant has been notified.",
-        booking: updatedBooking || { ...booking, ...updatePayload },
-      });
-    } catch (err: any) {
-      console.error("[Reschedule Server] Unexpected reschedule error:", err);
-      return res.status(500).json({
-        success: false,
-        error: "Internal server error occurred while processing reschedule request.",
-        code: "INTERNAL_ERROR",
-      });
-    }
+  app.post("/api/bookings/reschedule-request", (req, res) => {
+    reschedulesHandler(req as any, res as any);
   });
 
   // =========================================================================
@@ -3001,8 +2821,16 @@ async function startServer() {
         return res.status(500).json({ success: false, error: "Failed to fetch bookings." });
       }
 
+      const activeRescheduleBookingIds = await fetchActiveRescheduleBookingIds(supabaseAdminClient);
+      const syncResult = await syncEligibleCompletedBookings(
+        supabaseAdminClient,
+        bookings || [],
+        new Date(),
+        { activeRescheduleBookingIds }
+      );
+
       // Format bookings: ensure valid meeting_room_id, earnings, and client information
-      const formatted = (bookings || []).map((b: any) => {
+      const formatted = syncResult.bookings.map((b: any) => {
         const effectiveRoomId = b.meeting_room_id || (b.id ? (b.id.startsWith("foundarly-") ? b.id : `foundarly-${b.id}`) : "");
         return {
           ...b,
@@ -3011,6 +2839,7 @@ async function startServer() {
           consultant_earnings: b.consultant_earnings ?? (b.session_price ? Math.round(b.session_price * 0.8) : 0),
           payout_status: b.payout_status || "pending",
           reschedule_status: b.reschedule_status || "none",
+          has_active_reschedule: activeRescheduleBookingIds.has(b.id),
         };
       });
 
@@ -3841,6 +3670,28 @@ async function startServer() {
 
   app.post("/api/admin/bookings/:id/resend-schedule-email", (req, res) => {
     adminBookingsHandler(req as any, res as any);
+  });
+
+  // Protected Admin Reschedule Requests Workflow API
+  app.get("/api/admin/reschedules", (req, res) => {
+    reschedulesHandler(req as any, res as any);
+  });
+
+  app.post("/api/admin/reschedules/:id/await-consultant", (req, res) => {
+    reschedulesHandler(req as any, res as any);
+  });
+
+  app.post("/api/admin/reschedules/:id/approve", (req, res) => {
+    reschedulesHandler(req as any, res as any);
+  });
+
+  app.post("/api/admin/reschedules/:id/reject", (req, res) => {
+    reschedulesHandler(req as any, res as any);
+  });
+
+  // Automated Booking Completion Cron Endpoint (protected by CRON_SECRET or admin auth)
+  app.all("/api/cron/complete-bookings", (req, res) => {
+    handleCronCompleteBookings(req as any, res as any);
   });
 
   // Protected Admin API: Verify admin authorization status (Super Admin, Admin, or Developer Admin)

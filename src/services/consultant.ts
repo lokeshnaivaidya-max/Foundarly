@@ -171,83 +171,35 @@ export const consultantService = {
     if (error) throw error;
   },
 
-  // Request reschedule
+  // Request reschedule (admin-reviewed workflow)
   async requestReschedule(
     bookingId: string,
-    userId: string,
+    _userId: string,
     newDate: string,
     newTime: string,
     reason: string
   ) {
-    // Get current booking details
-    const { data: booking, error: fetchError } = await supabase
-      .from('bookings')
-      .select('date, time')
-      .eq('id', bookingId)
-      .maybeSingle();
-
-    if (fetchError) throw fetchError;
-    if (!booking) throw new Error('Booking not found');
-
-    // Update booking with reschedule request
-    const { error } = await supabase
-      .from('bookings')
-      .update({
-        original_date: booking.date,
-        original_time: booking.time,
-        date: newDate,
-        time: newTime,
-        reschedule_requested_by: userId,
-        reschedule_reason: reason,
-        reschedule_status: 'pending',
-        reschedule_count: booking.reschedule_count || 0 + 1
-      })
-      .eq('id', bookingId);
-
-    if (error) throw error;
+    const { reschedulesService } = await import('@/services/reschedules');
+    const res = await reschedulesService.requestReschedule({
+      bookingId,
+      proposedDate: newDate,
+      proposedTime: newTime,
+      reason,
+    });
+    if (!res.success) {
+      throw new Error(res.error || 'Failed to submit reschedule request.');
+    }
+    return res.request;
   },
 
-  // Approve reschedule
-  async approveReschedule(bookingId: string) {
-    const { error } = await supabase
-      .from('bookings')
-      .update({
-        reschedule_status: 'approved',
-        original_date: null,
-        original_time: null
-      })
-      .eq('id', bookingId);
-
-    if (error) throw error;
+  // Disabled: only Foundarly Admin may approve reschedule requests via /api/admin/reschedules/:id/approve
+  async approveReschedule(_bookingId: string) {
+    throw new Error('Only an administrator can approve a reschedule request and finalize the new schedule.');
   },
 
-  // Reject reschedule
-  async rejectReschedule(bookingId: string) {
-    // Get original date/time
-    const { data: booking, error: fetchError } = await supabase
-      .from('bookings')
-      .select('original_date, original_time')
-      .eq('id', bookingId)
-      .maybeSingle();
-
-    if (fetchError) throw fetchError;
-    if (!booking) throw new Error('Booking not found');
-
-    // Restore original date/time
-    const { error } = await supabase
-      .from('bookings')
-      .update({
-        date: booking.original_date,
-        time: booking.original_time,
-        reschedule_status: 'rejected',
-        original_date: null,
-        original_time: null,
-        reschedule_requested_by: null,
-        reschedule_reason: null
-      })
-      .eq('id', bookingId);
-
-    if (error) throw error;
+  // Disabled: only Foundarly Admin may reject reschedule requests via /api/admin/reschedules/:id/reject
+  async rejectReschedule(_bookingId: string) {
+    throw new Error('Only an administrator can reject a reschedule request.');
   },
 
   // Mark booking as completed and process earnings

@@ -1,6 +1,9 @@
 import dotenv from 'dotenv';
 import { createClient } from '@supabase/supabase-js';
-import { syncEligibleCompletedBookings } from './bookingCompletion.js';
+import {
+  fetchActiveRescheduleBookingIds,
+  syncEligibleCompletedBookings,
+} from './bookingCompletion.js';
 
 dotenv.config();
 
@@ -269,7 +272,17 @@ export function createMyBookingsHandler(customDeps?: Partial<MyBookingsHandlerDe
 
       const withConsultants = await attachConsultantsFallback(supabaseAdminClient, ownedBookings);
       const withPayments = await attachLatestUpiPayments(supabaseAdminClient, withConsultants);
-      const { bookings: syncedBookings } = await syncEligibleCompletedBookings(supabaseAdminClient, withPayments);
+      const activeRescheduleBookingIds = await fetchActiveRescheduleBookingIds(supabaseAdminClient);
+      const withRescheduleFlag = withPayments.map((b: any) => ({
+        ...b,
+        has_active_reschedule: activeRescheduleBookingIds.has(String(b.id)),
+      }));
+      const { bookings: syncedBookings } = await syncEligibleCompletedBookings(
+        supabaseAdminClient,
+        withRescheduleFlag,
+        new Date(),
+        { activeRescheduleBookingIds }
+      );
 
       return res.status(200).json({
         success: true,

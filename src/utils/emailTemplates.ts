@@ -212,8 +212,33 @@ export interface EmailRescheduleData {
   originalTime: string;
   newDate: string;
   newTime: string;
+  duration?: number | null;
+  meetingRoomId?: string | null;
   reason?: string | null;
   meetingLink?: string;
+  dashboardUrl?: string;
+  recipientRole?: 'client' | 'consultant';
+}
+
+export interface EmailAdminRescheduleNotificationData {
+  rescheduleRequestId: string;
+  bookingId: string;
+  recipientName: string;
+  recipientEmail: string;
+  recipientRole: 'client' | 'consultant' | 'admin';
+  requestedByRole: 'client' | 'consultant';
+  requestedByName: string;
+  clientName: string;
+  clientEmail: string;
+  consultantName: string;
+  consultantEmail?: string | null;
+  originalDate: string;
+  originalTime: string;
+  proposedDate: string;
+  proposedTime: string;
+  reason?: string | null;
+  rejectionReason?: string | null;
+  adminNotes?: string | null;
   dashboardUrl?: string;
 }
 
@@ -568,13 +593,13 @@ export function generateUserEmailHTML(data: EmailBookingData): string {
     </p>
     <p style="margin: 0 0 24px; font-size: 15px; line-height: 1.6; color: #334155;">
       ${data.isReschedule
-        ? `Your 1-on-1 consultation session with <strong>${escapeHTML(data.consultantName)}</strong> has been rescheduled. Please note your updated meeting schedule below:`
-        : `Your 1-on-1 consultation session with <strong>${escapeHTML(data.consultantName)}</strong> is confirmed. Below are your meeting credentials and appointment details:`}
+        ? `Your 1-on-1 consultation session with <strong>${escapeHTML(data.consultantName)}</strong> has been rescheduled and approved by Foundarly Admin. Please review your updated schedule below:`
+        : `Your 1-on-1 consultation session with <strong>${escapeHTML(data.consultantName)}</strong> is confirmed. Below are your scheduled session details:`}
     </p>
 
     ${data.isReschedule && data.previousDate && data.previousTime ? `
     <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 16px; margin: 0 0 18px; font-size: 13px; color: #64748b;">
-      <strong>Previous Schedule:</strong> ${escapeHTML(formatSessionDate(data.previousDate))} at ${escapeHTML(data.previousTime)}
+      <strong>Previous Schedule:</strong> ${escapeHTML(formatSessionDate(data.previousDate))} at ${escapeHTML(data.previousTime)} (IST)
     </div>` : ''}
 
     <!-- Session Details Card -->
@@ -616,25 +641,23 @@ export function generateUserEmailHTML(data: EmailBookingData): string {
       </tr>
     </table>
 
-    <!-- Join Video Meeting Room Button -->
-    ${renderCtaButton(data.meetingLink, 'Join Video Meeting Room', 'gold')}
+    <!-- Foundarly Portal CTA (Never exposes raw meeting room link in advance) -->
+    ${renderCtaButton(dashboardLink, 'Access Meeting on Foundarly', 'gold')}
 
-    <p style="margin: 0 0 16px; color: #64748b; font-size: 13px; text-align: center;">
-      Your meeting room unlocks 5 minutes before your confirmed start time. Sign in with your booked email to enter the shared meeting room.
-    </p>
-
-    ${renderDirectLinkBox(data.meetingLink, 'Direct Link to Join:')}
+    <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 16px; margin: 16px 0; font-size: 13px; color: #334155; line-height: 1.55;">
+      <strong>How to Join Your Session:</strong> Sign in to your Foundarly account with your registered email and open <a href="${dashboardLink}" style="color: #d97706; text-decoration: underline; font-weight: 600;">My Bookings</a>. For security, your private video room access unlocks automatically <strong>5 minutes before</strong> your confirmed start time.
+    </div>
 
     <!-- 7-Day Follow-Up Policy Assurance -->
     <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; margin: 24px 0;">
-      <p style="margin: 0 0 6px; color: #0f172a; font-size: 13px; font-weight: 700;">Foundarly 7-Day Post-Meeting Rejoin Guarantee</p>
+      <p style="margin: 0 0 6px; color: #0f172a; font-size: 13px; font-weight: 700;">Foundarly 7-Day Post-Meeting Support Window</p>
       <p style="margin: 0; color: #475569; font-size: 12px; line-height: 1.5;">
-        After your session completes, you can rejoin this exact meeting room for up to 7 days for quick follow-up questions and clarifications directly with your consultant.
+        After your session finishes, your booking remains active for 7 days so you can request a reschedule or rejoin for quick follow-up clarifications directly through your Foundarly dashboard.
       </p>
     </div>
 
     <p style="margin: 24px 0 0; color: #64748b; font-size: 14px; line-height: 1.5;">
-      Need to view your scheduled consultation? You can manage your bookings anytime on your <a href="${dashboardLink}" style="color: #d97706; text-decoration: underline; font-weight: 600;">Foundarly Dashboard</a>.
+      Manage your consultation schedule anytime on your <a href="${dashboardLink}" style="color: #d97706; text-decoration: underline; font-weight: 600;">Foundarly My Bookings Dashboard</a>.
     </p>
   `;
 
@@ -667,15 +690,14 @@ SESSION DETAILS:
 - Duration: ${data.duration} Minutes
 - Room ID: ${data.meetingRoomId || `foundarly-${data.bookingId}`}
 - Booking ID: ${data.bookingId}
-${data.price !== undefined ? `- Session Fee: ₹${data.price}\n` : ''}
-JOIN VIDEO MEETING ROOM:
-${data.meetingLink}
-(Your room opens 5 minutes before the confirmed start time. Please sign in with this email address.)
+${data.isReschedule && data.previousDate && data.previousTime ? `- Previous Schedule: ${formatSessionDate(data.previousDate)} at ${data.previousTime} (IST)\n` : ''}${data.price !== undefined ? `- Session Fee: ₹${data.price}\n` : ''}
+HOW TO ACCESS YOUR MEETING ON FOUNDARLY:
+1. Sign in to Foundarly using this email address.
+2. Open My Bookings: ${dashboardLink}
+3. Your private meeting room button unlocks automatically 5 minutes before the confirmed start time.
 
-7-DAY FOLLOW-UP GUARANTEE:
-You can rejoin this exact meeting room for up to 7 days after the session completes for follow-up clarifications.
-
-Manage your bookings: ${dashboardLink}
+7-DAY POST-MEETING WINDOW:
+Your booking stays active for 7 days after your session so you can request a reschedule or quick follow-up through Foundarly.
 
 ---
 Foundarly Consultation Platform
@@ -708,13 +730,13 @@ export function generateConsultantEmailHTML(data: EmailBookingData): string {
     </p>
     <p style="margin: 0 0 24px; font-size: 15px; line-height: 1.6; color: #334155;">
       ${data.isReschedule
-        ? `Your scheduled consultation session with <strong>${escapeHTML(data.userName)}</strong> on Foundarly has been updated. Please review the confirmed new date and time below.`
+        ? `Your scheduled consultation session with <strong>${escapeHTML(data.userName)}</strong> on Foundarly has been updated by Admin. Please review the confirmed new date and time below.`
         : `You have a confirmed consultation session scheduled with <strong>${escapeHTML(data.userName)}</strong> on Foundarly.`}
     </p>
 
     ${data.isReschedule && data.previousDate && data.previousTime ? `
     <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 16px; margin: 0 0 18px; font-size: 13px; color: #64748b;">
-      <strong>Previous Schedule:</strong> ${escapeHTML(formatSessionDate(data.previousDate))} at ${escapeHTML(data.previousTime)}
+      <strong>Previous Schedule:</strong> ${escapeHTML(formatSessionDate(data.previousDate))} at ${escapeHTML(data.previousTime)} (IST)
     </div>` : ''}
 
     <!-- Details Card -->
@@ -765,14 +787,12 @@ export function generateConsultantEmailHTML(data: EmailBookingData): string {
       </tr>
     </table>
 
-    <!-- CTA Button -->
-    ${renderCtaButton(data.meetingLink, 'Open Video Meeting Room', 'gold')}
+    <!-- Foundarly Portal CTA (Never exposes raw meeting room link in advance) -->
+    ${renderCtaButton(consultantDashboard, 'Open Consultant Dashboard', 'gold')}
 
-    <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 16px; margin: 16px 0; font-size: 13px; color: #334155; line-height: 1.5;">
-      <strong>How to Join:</strong> Sign in with your consultant Foundarly account and open the meeting link above up to <strong>5 minutes before the scheduled start time</strong>. You and the client will enter the exact same consultation room.
+    <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 16px; margin: 16px 0; font-size: 13px; color: #334155; line-height: 1.55;">
+      <strong>How to Join:</strong> Sign in with your consultant Foundarly account and open your <a href="${consultantDashboard}" style="color: #d97706; text-decoration: underline; font-weight: 600;">Consultant Dashboard</a>. The meeting room button unlocks automatically <strong>5 minutes before the confirmed start time</strong> for both you and your client.
     </div>
-
-    ${renderDirectLinkBox(data.meetingLink, 'Direct Link to Join Room:')}
 
     <p style="margin: 20px 0 0; color: #64748b; font-size: 14px; line-height: 1.5; text-align: center;">
       View and manage all your scheduled sessions on your <a href="${consultantDashboard}" style="color: #d97706; text-decoration: underline; font-weight: 600;">Consultant Dashboard</a>.
@@ -791,6 +811,7 @@ export function generateConsultantEmailText(data: EmailBookingData): string {
   const formattedDate = formatSessionDate(data.date);
   const timing = data.time && data.time !== 'Flexible' ? data.time : 'Flexible Time';
   const siteUrl = resolveSiteUrl(data.meetingLink);
+  const consultantDashboard = `${siteUrl}/consultant/dashboard`;
 
   return `${data.isReschedule ? 'Consultation Schedule Updated – Foundarly' : 'New Consultation Booking – Foundarly'}
 
@@ -807,12 +828,11 @@ SESSION DETAILS:
 - Duration: ${data.duration} Minutes
 - Room ID: ${data.meetingRoomId || `foundarly-${data.bookingId}`}
 - Booking ID: ${data.bookingId}
-${data.isReschedule && data.previousDate && data.previousTime ? `- Previous Schedule: ${formatSessionDate(data.previousDate)} at ${data.previousTime}\n` : ''}${data.message ? `- Topic / Notes: ${data.message}\n` : ''}
-HOW TO JOIN:
-Sign in with your consultant account and open the meeting room up to 5 minutes before the scheduled start time:
-${data.meetingLink}
-
-Consultant Dashboard: ${siteUrl}/consultant/dashboard
+${data.isReschedule && data.previousDate && data.previousTime ? `- Previous Schedule: ${formatSessionDate(data.previousDate)} at ${data.previousTime} (IST)\n` : ''}${data.message ? `- Topic / Notes: ${data.message}\n` : ''}
+HOW TO ACCESS THE MEETING ON FOUNDARLY:
+Sign in with your consultant account and open your Consultant Dashboard:
+${consultantDashboard}
+(The meeting room opens automatically 5 minutes before the confirmed start time.)
 
 ---
 Foundarly Consultation Platform
@@ -827,6 +847,7 @@ export function generateMeetingReminderEmailHTML(data: EmailMeetingReminderData)
   const formattedDate = formatSessionDate(data.date);
   const siteUrl = resolveSiteUrl(data.meetingLink);
   const dashboardUrl = data.recipientRole === 'consultant' ? `${siteUrl}/consultant/dashboard` : `${siteUrl}/my-bookings`;
+  const dashboardLabel = data.recipientRole === 'consultant' ? 'Open Consultant Dashboard' : 'Open My Bookings';
   const timeframe = data.timeframeLabel || 'Starting Soon';
 
   const header = renderHeader({
@@ -858,7 +879,7 @@ export function generateMeetingReminderEmailHTML(data: EmailMeetingReminderData)
             </tr>
             <tr>
               <td style="color: #64748b; padding: 7px 0;">Start Time:</td>
-              <td style="color: #d97706; font-weight: 700; text-align: right; padding: 7px 0;">${escapeHTML(data.time)}</td>
+              <td style="color: #d97706; font-weight: 700; text-align: right; padding: 7px 0;">${escapeHTML(data.time)} (IST)</td>
             </tr>
             <tr>
               <td style="color: #64748b; padding: 7px 0;">Duration:</td>
@@ -873,15 +894,14 @@ export function generateMeetingReminderEmailHTML(data: EmailMeetingReminderData)
       </tr>
     </table>
 
-    ${renderCtaButton(data.meetingLink, 'Open Video Meeting Room', 'gold')}
+    ${renderCtaButton(dashboardUrl, dashboardLabel, 'gold')}
 
-    ${renderDirectLinkBox(data.meetingLink, 'Direct Meeting URL:')}
+    <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 16px; margin: 16px 0; font-size: 13px; color: #334155; line-height: 1.5;">
+      Your meeting room unlocks inside Foundarly <strong>5 minutes before</strong> your scheduled start time. Please check your camera and microphone before joining.
+    </div>
 
-    <p style="margin: 20px 0 0; color: #64748b; font-size: 13px; line-height: 1.5; text-align: center;">
-      Please check that your camera and microphone are connected and test your audio before entering.
-    </p>
     <p style="margin: 12px 0 0; color: #64748b; font-size: 13px; text-align: center;">
-      View details in your <a href="${dashboardUrl}" style="color: #d97706; text-decoration: underline; font-weight: 600;">Foundarly Dashboard</a>.
+      Access your session anytime via your <a href="${dashboardUrl}" style="color: #d97706; text-decoration: underline; font-weight: 600;">Foundarly Dashboard</a>.
     </p>
   `;
 
@@ -889,21 +909,24 @@ export function generateMeetingReminderEmailHTML(data: EmailMeetingReminderData)
 }
 
 export function generateMeetingReminderEmailText(data: EmailMeetingReminderData): string {
+  const siteUrl = resolveSiteUrl(data.meetingLink);
+  const dashboardUrl = data.recipientRole === 'consultant' ? `${siteUrl}/consultant/dashboard` : `${siteUrl}/my-bookings`;
+
   return `Your Foundarly Meeting Reminder – ${data.timeframeLabel || 'Starting Soon'}
 
 Hello ${data.recipientName},
 
-Your consultation session with ${data.partnerName} is starting soon.
+Your consultation session with ${data.partnerName} is coming up.
 
 SESSION DETAILS:
 - Participant: ${data.partnerName}
 - Date: ${formatSessionDate(data.date)}
-- Time: ${data.time}
+- Time: ${data.time} (IST)
 - Duration: ${data.duration} Minutes
 - Meeting Room ID: ${data.meetingRoomId}
 
-JOIN VIDEO MEETING ROOM:
-${data.meetingLink}
+ACCESS YOUR MEETING ON FOUNDARLY:
+Open your dashboard (${dashboardUrl}). Your video meeting room unlocks 5 minutes before the confirmed start time.
 
 ---
 Foundarly Consultation Platform
@@ -1068,8 +1091,12 @@ Foundarly Consultation Platform`;
 
 export function generateRescheduleConfirmedEmailHTML(data: EmailRescheduleData): string {
   const formattedNewDate = formatSessionDate(data.newDate);
-  const siteUrl = resolveSiteUrl(data.meetingLink);
-  const meetingUrl = data.meetingLink || `${siteUrl}/meeting/foundarly-${data.bookingId}`;
+  const siteUrl = resolveSiteUrl(data.dashboardUrl || data.meetingLink);
+  const dashboardUrl =
+    data.dashboardUrl ||
+    (data.recipientRole === 'consultant' ? `${siteUrl}/consultant/dashboard` : `${siteUrl}/my-bookings`);
+  const dashboardLabel = data.recipientRole === 'consultant' ? 'Open Consultant Dashboard' : 'View My Bookings';
+  const roomName = data.meetingRoomId || `foundarly-${data.bookingId}`;
 
   const header = renderHeader({
     title: 'Consultation Rescheduled',
@@ -1082,47 +1109,214 @@ export function generateRescheduleConfirmedEmailHTML(data: EmailRescheduleData):
       Hello <strong>${escapeHTML(data.clientName)}</strong> &amp; <strong>${escapeHTML(data.consultantName)}</strong>,
     </p>
     <p style="margin: 0 0 20px; font-size: 15px; line-height: 1.6; color: #334155;">
-      Your consultation reschedule has been confirmed! Both participants will connect in the exact same meeting room at the new time.
+      Your consultation reschedule request has been approved by Foundarly Admin. Both participants will connect through Foundarly at the updated confirmed time.
     </p>
 
     <!-- New Schedule Box -->
     <div style="background-color: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 10px; padding: 22px; margin: 20px 0;">
       <p style="margin: 0 0 8px; font-size: 16px; color: #065f46; font-weight: 700;">
-        📅 New Confirmed Time: ${escapeHTML(formattedNewDate)} at ${escapeHTML(data.newTime)}
+        New Confirmed Schedule: ${escapeHTML(formattedNewDate)} at ${escapeHTML(data.newTime)} (IST)
+      </p>
+      ${data.duration ? `
+      <p style="margin: 0 0 8px; font-size: 13px; color: #047857;">
+        <strong>Duration:</strong> ${data.duration} Minutes
+      </p>` : ''}
+      <p style="margin: 0 0 8px; font-size: 13px; color: #047857;">
+        <strong>Meeting Room ID:</strong> <code>${escapeHTML(roomName)}</code>
       </p>
       <p style="margin: 0 0 8px; font-size: 13px; color: #047857;">
         <strong>Booking ID:</strong> <code>${escapeHTML(data.bookingId)}</code>
       </p>
       <p style="margin: 0; font-size: 13px; color: #047857;">
-        <strong>Previous Time:</strong> ${escapeHTML(formatSessionDate(data.originalDate))} at ${escapeHTML(data.originalTime)}
+        <strong>Previous Schedule:</strong> ${escapeHTML(formatSessionDate(data.originalDate))} at ${escapeHTML(data.originalTime)} (IST)
       </p>
     </div>
 
-    ${renderCtaButton(meetingUrl, 'Open Video Meeting Room', 'emerald')}
+    ${renderCtaButton(dashboardUrl, dashboardLabel, 'emerald')}
 
-    ${renderDirectLinkBox(meetingUrl, 'Meeting Room URL:')}
+    <p style="margin: 14px 0 0; color: #64748b; font-size: 13px; line-height: 1.5; text-align: center;">
+      Your meeting room unlocks inside Foundarly <strong>5 minutes before</strong> the newly confirmed start time, and your 7-day post-session window is refreshed for the new schedule.
+    </p>
   `;
 
   return wrapEmailDocument('Your Consultation Has Been Rescheduled', header, content, renderFooter({ recipientEmail: data.clientEmail }));
 }
 
 export function generateRescheduleConfirmedEmailText(data: EmailRescheduleData): string {
-  const siteUrl = resolveSiteUrl(data.meetingLink);
-  const meetingUrl = data.meetingLink || `${siteUrl}/meeting/foundarly-${data.bookingId}`;
+  const siteUrl = resolveSiteUrl(data.dashboardUrl || data.meetingLink);
+  const dashboardUrl =
+    data.dashboardUrl ||
+    (data.recipientRole === 'consultant' ? `${siteUrl}/consultant/dashboard` : `${siteUrl}/my-bookings`);
+  const roomName = data.meetingRoomId || `foundarly-${data.bookingId}`;
 
   return `Your Consultation Has Been Rescheduled – Foundarly
 
 Dear ${data.clientName} & ${data.consultantName},
 
-Your consultation reschedule is confirmed!
+Your consultation reschedule request has been approved by Foundarly Admin!
 
-NEW SCHEDULE:
+NEW CONFIRMED SCHEDULE:
 - Date: ${formatSessionDate(data.newDate)}
-- Time: ${data.newTime}
+- Time: ${data.newTime} (IST)
+${data.duration ? `- Duration: ${data.duration} Minutes\n` : ''}- Room ID: ${roomName}
 - Booking ID: ${data.bookingId}
+- Previous Schedule: ${formatSessionDate(data.originalDate)} at ${data.originalTime} (IST)
 
-JOIN VIDEO MEETING ROOM:
-${meetingUrl}
+ACCESS ON FOUNDARLY:
+Open your dashboard (${dashboardUrl}). Your video meeting room unlocks automatically 5 minutes before the newly confirmed start time.
+
+---
+Foundarly Consultation Platform`;
+}
+
+export function generateRescheduleSubmittedEmailHTML(data: EmailAdminRescheduleNotificationData): string {
+  const siteUrl = resolveSiteUrl(data.dashboardUrl);
+  const dashboardUrl =
+    data.dashboardUrl ||
+    (data.recipientRole === 'consultant'
+      ? `${siteUrl}/consultant/dashboard`
+      : data.recipientRole === 'admin'
+      ? `${siteUrl}/admin/reschedules`
+      : `${siteUrl}/my-bookings`);
+  const dashboardLabel =
+    data.recipientRole === 'admin'
+      ? 'Open Admin Reschedules'
+      : data.recipientRole === 'consultant'
+      ? 'Open Consultant Dashboard'
+      : 'Open My Bookings';
+
+  const header = renderHeader({
+    title: 'Reschedule Request Received',
+    subtitle: 'Pending Foundarly Admin coordination & approval',
+    theme: 'gold',
+  });
+
+  const content = `
+    <p style="margin: 0 0 16px; font-size: 16px; line-height: 1.6; color: #0f172a;">
+      Hello <strong>${escapeHTML(data.recipientName)}</strong>,
+    </p>
+    <p style="margin: 0 0 20px; font-size: 15px; line-height: 1.6; color: #334155;">
+      A reschedule request has been submitted by <strong>${escapeHTML(data.requestedByName)}</strong> (${data.requestedByRole === 'consultant' ? 'Consultant' : 'Client'}) for booking <code>${escapeHTML(data.bookingId)}</code>.
+    </p>
+
+    <div style="background-color: #fefce8; border: 1px solid #fde68a; border-radius: 10px; padding: 20px; margin: 20px 0;">
+      <p style="margin: 0 0 8px; font-size: 14px; color: #64748b;">
+        <strong>Current Confirmed Schedule:</strong> <span style="color: #0f172a;">${escapeHTML(formatSessionDate(data.originalDate))} at ${escapeHTML(data.originalTime)} (IST)</span>
+      </p>
+      <p style="margin: 0 0 8px; font-size: 14px; color: #b45309;">
+        <strong>Proposed Preferred Time:</strong> <span style="font-weight: 700; color: #d97706;">${escapeHTML(formatSessionDate(data.proposedDate))} at ${escapeHTML(data.proposedTime)} (IST)</span>
+      </p>
+      <p style="margin: 0 0 8px; font-size: 13px; color: #64748b;">
+        <strong>Status:</strong> Pending Admin Review (Not confirmed yet)
+      </p>
+      ${data.reason ? `
+      <div style="margin-top: 12px; padding: 12px 14px; background-color: #ffffff; border-left: 3px solid #d97706; border-radius: 4px;">
+        <p style="margin: 0 0 4px; font-size: 11px; font-weight: 700; text-transform: uppercase; color: #64748b;">Reason / Note:</p>
+        <p style="margin: 0; font-size: 13px; color: #1e293b;">${escapeHTML(data.reason)}</p>
+      </div>` : ''}
+    </div>
+
+    ${renderCtaButton(dashboardUrl, dashboardLabel, 'gold')}
+
+    <p style="margin: 14px 0 0; color: #64748b; font-size: 13px; line-height: 1.5; text-align: center;">
+      Please note: the proposed date and time are <strong>not confirmed</strong> until Foundarly Admin coordinates availability with both participants and issues a final approval.
+    </p>
+  `;
+
+  return wrapEmailDocument('Reschedule Request Pending Admin Review', header, content, renderFooter({ recipientEmail: data.recipientEmail }));
+}
+
+export function generateRescheduleSubmittedEmailText(data: EmailAdminRescheduleNotificationData): string {
+  const siteUrl = resolveSiteUrl(data.dashboardUrl);
+  const dashboardUrl =
+    data.dashboardUrl ||
+    (data.recipientRole === 'consultant'
+      ? `${siteUrl}/consultant/dashboard`
+      : data.recipientRole === 'admin'
+      ? `${siteUrl}/admin/reschedules`
+      : `${siteUrl}/my-bookings`);
+
+  return `Reschedule Request Received (Pending Admin Review) – Foundarly
+
+Hello ${data.recipientName},
+
+A reschedule request was submitted by ${data.requestedByName} (${data.requestedByRole}).
+
+- Booking ID: ${data.bookingId}
+- Current Confirmed Schedule: ${formatSessionDate(data.originalDate)} at ${data.originalTime} (IST)
+- Proposed Preferred Time: ${formatSessionDate(data.proposedDate)} at ${data.proposedTime} (IST)
+${data.reason ? `- Reason: ${data.reason}\n` : ''}- Status: Pending Admin Review
+
+IMPORTANT: The proposed time is NOT confirmed until Foundarly Admin coordinates with both participants and approves the updated schedule.
+
+View details on Foundarly: ${dashboardUrl}
+
+---
+Foundarly Consultation Platform`;
+}
+
+export function generateRescheduleRejectedEmailHTML(data: EmailAdminRescheduleNotificationData): string {
+  const siteUrl = resolveSiteUrl(data.dashboardUrl);
+  const dashboardUrl =
+    data.dashboardUrl ||
+    (data.recipientRole === 'consultant' ? `${siteUrl}/consultant/dashboard` : `${siteUrl}/my-bookings`);
+  const dashboardLabel = data.recipientRole === 'consultant' ? 'Open Consultant Dashboard' : 'Open My Bookings';
+
+  const header = renderHeader({
+    title: 'Reschedule Request Update',
+    subtitle: 'Original consultation schedule remains active',
+    theme: 'rose',
+  });
+
+  const content = `
+    <p style="margin: 0 0 16px; font-size: 16px; line-height: 1.6; color: #0f172a;">
+      Hello <strong>${escapeHTML(data.recipientName)}</strong>,
+    </p>
+    <p style="margin: 0 0 20px; font-size: 15px; line-height: 1.6; color: #334155;">
+      Your reschedule request for booking <code>${escapeHTML(data.bookingId)}</code> could not be approved. Your existing confirmed consultation schedule remains unchanged.
+    </p>
+
+    <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 20px; margin: 20px 0;">
+      <p style="margin: 0 0 8px; font-size: 14px; color: #0f172a;">
+        <strong>Confirmed Schedule Preserved:</strong> ${escapeHTML(formatSessionDate(data.originalDate))} at ${escapeHTML(data.originalTime)} (IST)
+      </p>
+      <p style="margin: 0; font-size: 13px; color: #64748b;">
+        <strong>Requested Proposal:</strong> ${escapeHTML(formatSessionDate(data.proposedDate))} at ${escapeHTML(data.proposedTime)} (IST)
+      </p>
+    </div>
+
+    ${data.rejectionReason ? `
+    <div style="background-color: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; padding: 14px 18px; margin: 18px 0;">
+      <p style="margin: 0 0 4px; color: #991b1b; font-size: 11px; font-weight: 700; text-transform: uppercase;">Admin Review Note:</p>
+      <p style="margin: 0; color: #b91c1c; font-size: 13px; line-height: 1.5;">${escapeHTML(data.rejectionReason)}</p>
+    </div>` : ''}
+
+    ${renderCtaButton(dashboardUrl, dashboardLabel, 'navy')}
+
+    <p style="margin: 14px 0 0; color: #64748b; font-size: 13px; line-height: 1.5; text-align: center;">
+      If you still need a timing change during your active booking window, you can submit another reschedule proposal from your dashboard or contact <a href="mailto:${FOUNDARLY_BRAND.supportEmail}" style="color: #d97706; text-decoration: underline;">${FOUNDARLY_BRAND.supportEmail}</a>.
+    </p>
+  `;
+
+  return wrapEmailDocument('Reschedule Request Update', header, content, renderFooter({ recipientEmail: data.recipientEmail }));
+}
+
+export function generateRescheduleRejectedEmailText(data: EmailAdminRescheduleNotificationData): string {
+  const siteUrl = resolveSiteUrl(data.dashboardUrl);
+  const dashboardUrl =
+    data.dashboardUrl ||
+    (data.recipientRole === 'consultant' ? `${siteUrl}/consultant/dashboard` : `${siteUrl}/my-bookings`);
+
+  return `Reschedule Request Update – Foundarly
+
+Hello ${data.recipientName},
+
+Your reschedule request for booking ${data.bookingId} could not be approved. Your existing confirmed schedule remains unchanged:
+
+- Confirmed Schedule: ${formatSessionDate(data.originalDate)} at ${data.originalTime} (IST)
+- Proposed Time (Not Approved): ${formatSessionDate(data.proposedDate)} at ${data.proposedTime} (IST)
+${data.rejectionReason ? `- Admin Note: ${data.rejectionReason}\n` : ''}
+View your booking on Foundarly: ${dashboardUrl}
 
 ---
 Foundarly Consultation Platform`;
@@ -1211,10 +1405,11 @@ Support: ${FOUNDARLY_BRAND.supportEmail}`;
 export function generatePaymentConfirmationEmailHTML(data: EmailPaymentConfirmationData): string {
   const formattedDate = formatSessionDate(data.date);
   const siteUrl = resolveSiteUrl(data.meetingLink);
+  const myBookingsUrl = `${siteUrl}/my-bookings`;
 
   const header = renderHeader({
     title: 'Payment Confirmation',
-    subtitle: 'Payment received & consultation scheduled',
+    subtitle: 'Payment received & consultation confirmed',
     theme: 'gold',
   });
 
@@ -1223,7 +1418,7 @@ export function generatePaymentConfirmationEmailHTML(data: EmailPaymentConfirmat
       Hi <strong>${escapeHTML(data.userName)}</strong>,
     </p>
     <p style="margin: 0 0 20px; font-size: 15px; line-height: 1.6; color: #334155;">
-      Thank you for your payment! Your transaction has been verified and your consultation with <strong>${escapeHTML(data.consultantName)}</strong> is fully confirmed.
+      Thank you for your payment! Your transaction has been verified and your consultation with <strong>${escapeHTML(data.consultantName)}</strong> is confirmed.
     </p>
 
     <!-- Payment Receipt Card -->
@@ -1247,18 +1442,20 @@ export function generatePaymentConfirmationEmailHTML(data: EmailPaymentConfirmat
           <td style="color: #0f172a; font-weight: 600; text-align: right; padding: 6px 0;">${escapeHTML(data.consultantName)}</td>
         </tr>
         <tr>
-          <td style="color: #64748b; padding: 6px 0;">Scheduled Session:</td>
+          <td style="color: #64748b; padding: 6px 0;">Session Schedule:</td>
           <td style="color: #0f172a; font-weight: 600; text-align: right; padding: 6px 0;">${escapeHTML(formattedDate)} at ${escapeHTML(data.time)}</td>
         </tr>
       </table>
     </div>
 
-    ${renderCtaButton(data.meetingLink, 'Open Video Meeting Room', 'gold')}
+    ${renderCtaButton(myBookingsUrl, 'View My Bookings on Foundarly', 'gold')}
 
-    ${renderDirectLinkBox(data.meetingLink, 'Direct Meeting URL:')}
+    <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 16px; margin: 16px 0; font-size: 13px; color: #334155; line-height: 1.5; text-align: center;">
+      Meeting room access becomes available in <strong>My Bookings</strong> automatically <strong>5 minutes before</strong> your confirmed session start time.
+    </div>
 
     <p style="margin: 20px 0 0; color: #64748b; font-size: 14px; text-align: center;">
-      View your payment receipt &amp; booking details anytime on your <a href="${siteUrl}/my-bookings" style="color: #d97706; text-decoration: underline; font-weight: 600;">Foundarly Dashboard</a>.
+      View your payment receipt &amp; booking details anytime on your <a href="${myBookingsUrl}" style="color: #d97706; text-decoration: underline; font-weight: 600;">Foundarly Dashboard</a>.
     </p>
   `;
 
@@ -1266,6 +1463,9 @@ export function generatePaymentConfirmationEmailHTML(data: EmailPaymentConfirmat
 }
 
 export function generatePaymentConfirmationEmailText(data: EmailPaymentConfirmationData): string {
+  const siteUrl = resolveSiteUrl(data.meetingLink);
+  const myBookingsUrl = `${siteUrl}/my-bookings`;
+
   return `Payment Confirmation – Foundarly
 
 Hi ${data.userName},
@@ -1278,8 +1478,9 @@ ${data.transactionId ? `- Transaction ID: ${data.transactionId}\n` : ''}- Bookin
 - Consultant: ${data.consultantName}
 - Session: ${formatSessionDate(data.date)} at ${data.time}
 
-JOIN VIDEO MEETING ROOM:
-${data.meetingLink}
+ACCESS YOUR BOOKING ON FOUNDARLY:
+${myBookingsUrl}
+(Your private meeting room unlocks 5 minutes before the confirmed session start time.)
 
 ---
 Foundarly Consultation Platform`;

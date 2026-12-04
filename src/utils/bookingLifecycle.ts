@@ -41,6 +41,35 @@ export interface BookingAutoCompletionEvaluation {
   postSessionWindowEnd: Date | null;
 }
 
+export interface BookingLifecycleEvalOptions {
+  activeRescheduleBookingIds?: ReadonlySet<string> | null;
+}
+
+export function isActiveRescheduleStatus(status?: string | null): boolean {
+  const normalized = (status || '').toLowerCase().trim();
+  return (
+    normalized === 'requested' ||
+    normalized === 'pending' ||
+    normalized === 'pending_review' ||
+    normalized === 'awaiting_consultant_confirmation'
+  );
+}
+
+export function bookingHasActiveReschedule(
+  b: any,
+  options?: BookingLifecycleEvalOptions
+): boolean {
+  if (!b) return false;
+  if (b.has_active_reschedule === true) return true;
+  if (isActiveRescheduleStatus(b.reschedule_status)) return true;
+  if (b.active_reschedule_request && isActiveRescheduleStatus(b.active_reschedule_request.status)) {
+    return true;
+  }
+  const id = b.id ? String(b.id) : '';
+  if (id && options?.activeRescheduleBookingIds?.has(id)) return true;
+  return false;
+}
+
 export function hasConfirmedSchedule(b: any): boolean {
   if (!b) return false;
   const dateStr = typeof b.date === 'string' ? b.date.trim() : '';
@@ -123,7 +152,8 @@ function parseStrictCalendarAndTime(dateStr?: string | null, timeStr?: string | 
  */
 export function evaluateBookingAutoCompletion(
   b: any,
-  referenceNow: Date = new Date()
+  referenceNow: Date = new Date(),
+  options?: BookingLifecycleEvalOptions
 ): BookingAutoCompletionEvaluation {
   if (!b) {
     return {
@@ -198,6 +228,16 @@ export function evaluateBookingAutoCompletion(
     return {
       eligible: false,
       reason: 'Scheduled date/time is missing or flexible/TBD',
+      scheduledStart: null,
+      sessionEnd: null,
+      postSessionWindowEnd: null,
+    };
+  }
+
+  if (bookingHasActiveReschedule(b, options)) {
+    return {
+      eligible: false,
+      reason: 'Active reschedule request pending admin review',
       scheduledStart: null,
       sessionEnd: null,
       postSessionWindowEnd: null,
@@ -286,7 +326,8 @@ export const isBookingRejected = (b: any): boolean => {
 
 export const getCanonicalBookingStatus = (
   b: any,
-  referenceNow: Date = new Date()
+  referenceNow: Date = new Date(),
+  options?: BookingLifecycleEvalOptions
 ): CanonicalBookingStatus => {
   if (!b) return 'pending_approval';
 
@@ -310,7 +351,7 @@ export const getCanonicalBookingStatus = (
     if (!hasConfirmedSchedule(b)) {
       return 'approved_awaiting_schedule';
     }
-    if (evaluateBookingAutoCompletion(b, referenceNow).eligible) {
+    if (evaluateBookingAutoCompletion(b, referenceNow, options).eligible) {
       return 'completed';
     }
     return 'meeting_scheduled';
@@ -321,6 +362,51 @@ export const getCanonicalBookingStatus = (
 
   return 'pending_approval';
 };
+
+export interface ParticipantRescheduleEligibility {
+  eligible: boolean;
+  reason?: string;
+  windowEndsAt?: Date | null;
+}
+
+/**
+ * Participants (client or assigned consultant) can request a reschedule ONLY while
+ * the booking is in the active `meeting_scheduled` lifecycle (upcoming OR within
+ * the full 7-day post-session IST window) and does NOT already have an active request.
+ */
+export function canParticipantRequestReschedule(
+  b: any,
+  referenceNow: Date = new Date(),
+  hasActiveRequest: boolean = false
+): ParticipantRescheduleEligibility {
+  if (!b) {
+    return { eligible: false, reason: 'Booking record not found.' };
+  }
+  if (hasActiveRequest || bookingHasActiveReschedule(b)) {
+    return { eligible: false, reason: 'An active reschedule request is already pending admin review.' };
+  }
+
+  const canonical = getCanonicalBookingStatus(b, referenceNow);
+  if (canonical !== 'meeting_scheduled') {
+    if (canonical === 'completed') {
+      return { eligible: false, reason: 'The 7-day post-session reschedule window has expired and this booking is completed.' };
+    }
+    if (canonical === 'approved_awaiting_schedule' || canonical === 'pending_approval') {
+      return { eligible: false, reason: 'Reschedule requests are available once payment is verified and a session date/time is scheduled.' };
+    }
+    return { eligible: false, reason: `Bookings with status "${canonical}" cannot be rescheduled.` };
+  }
+
+  if (!hasConfirmedSchedule(b) || !isBookingPaymentVerified(b)) {
+    return { eligible: false, reason: 'Verified payment and confirmed schedule are required before requesting a reschedule.' };
+  }
+
+  const evalRes = evaluateBookingAutoCompletion(b, referenceNow);
+  return {
+    eligible: true,
+    windowEndsAt: evalRes.postSessionWindowEnd,
+  };
+}
 
 export const getBookingStatusLabel = (b: any, referenceNow: Date = new Date()): string => {
   return CANONICAL_STATUS_LABELS[getCanonicalBookingStatus(b, referenceNow)];

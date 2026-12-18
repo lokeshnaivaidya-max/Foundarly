@@ -140,8 +140,8 @@ export default function Header() {
         "sticky top-0 left-0 right-0 z-50 transition-all duration-300 border-b w-full",
         isNewYearActive
           ? scrolled
-            ? "bg-[#0b0f1a]/90 backdrop-blur-xl border-amber-300/25 shadow-lg shadow-amber-500/5 py-2"
-            : "bg-[#0b0f1a]/75 backdrop-blur-md border-amber-300/15 py-2.5 sm:py-3"
+            ? "bg-[#040714]/96 border-amber-200/25 shadow-[0_8px_30px_-10px_rgba(230,194,122,0.18)] py-2"
+            : "bg-[#040714]/94 border-amber-200/15 py-2.5 sm:py-3"
           : scrolled
             ? "bg-background/85 backdrop-blur-xl border-border/60 shadow-lg shadow-black/5 py-2"
             : "bg-background/60 backdrop-blur-md border-border/30 py-2.5 sm:py-3"
@@ -165,7 +165,14 @@ export default function Header() {
         </Link>
 
         {/* Centered Desktop Navigation Bar */}
-        <nav className="hidden lg:flex items-center gap-0.5 xl:gap-1 bg-secondary/40 border border-border/40 p-1 rounded-full backdrop-blur-md shrink min-w-0">
+        <nav
+          className={cn(
+            "hidden lg:flex items-center gap-0.5 xl:gap-1 p-1 rounded-full shrink min-w-0 border",
+            isNewYearActive
+              ? "bg-[#0B1226]/95 border-amber-200/20"
+              : "bg-secondary/40 backdrop-blur-md border-border/40"
+          )}
+        >
           {navLinks.map((link) => {
             const active = isActive(link.path);
             return (
@@ -174,13 +181,24 @@ export default function Header() {
                 to={link.path}
                 className={cn(
                   "relative px-2 lg:px-2 xl:px-2.5 2xl:px-3.5 py-1 text-xs xl:text-[13px] 2xl:text-sm font-medium transition-all duration-200 whitespace-nowrap rounded-full shrink-0",
-                  active ? "text-primary font-semibold" : "text-muted-foreground hover:text-foreground"
+                  active
+                    ? isNewYearActive
+                      ? "text-amber-200 font-semibold"
+                      : "text-primary font-semibold"
+                    : isNewYearActive
+                      ? "text-slate-300 hover:text-amber-100"
+                      : "text-muted-foreground hover:text-foreground"
                 )}
               >
                 {active && (
                   <motion.div
                     layoutId="navbar-active-pill"
-                    className="absolute inset-0 bg-primary/15 border border-primary/30 rounded-full z-0"
+                    className={cn(
+                      "absolute inset-0 rounded-full z-0 border",
+                      isNewYearActive
+                        ? "bg-amber-300/15 border-amber-200/35"
+                        : "bg-primary/15 border-primary/30"
+                    )}
                     transition={{ type: "spring", stiffness: 400, damping: 30 }}
                   />
                 )}
@@ -255,7 +273,12 @@ export default function Header() {
             <Link to="/admin" className="shrink-0">
               <Button
                 size="sm"
-                className="bg-primary hover:bg-primary/90 text-primary-foreground font-semibold text-xs xl:text-sm shadow-md shadow-primary/20 hover:shadow-lg hover:shadow-primary/30 hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 rounded-full px-3 lg:px-3.5 xl:px-4 py-1.5 h-8 xl:h-9 whitespace-nowrap"
+                className={cn(
+                  "font-semibold text-xs xl:text-sm hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 rounded-full px-3 lg:px-3.5 xl:px-4 py-1.5 h-8 xl:h-9 whitespace-nowrap",
+                  isNewYearActive
+                    ? "ny-btn-gold border border-amber-200/40"
+                    : "bg-primary hover:bg-primary/90 text-primary-foreground shadow-md shadow-primary/20 hover:shadow-lg hover:shadow-primary/30"
+                )}
               >
                 Admin Dashboard
               </Button>
@@ -264,7 +287,12 @@ export default function Header() {
             <Link to="/consultant/dashboard" className="shrink-0">
               <Button
                 size="sm"
-                className="bg-primary hover:bg-primary/90 text-primary-foreground font-semibold text-xs xl:text-sm shadow-md shadow-primary/20 hover:shadow-lg hover:shadow-primary/30 hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 rounded-full px-3 lg:px-3.5 xl:px-4 py-1.5 h-8 xl:h-9 whitespace-nowrap"
+                className={cn(
+                  "font-semibold text-xs xl:text-sm hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 rounded-full px-3 lg:px-3.5 xl:px-4 py-1.5 h-8 xl:h-9 whitespace-nowrap",
+                  isNewYearActive
+                    ? "ny-btn-gold border border-amber-200/40"
+                    : "bg-primary hover:bg-primary/90 text-primary-foreground shadow-md shadow-primary/20 hover:shadow-lg hover:shadow-primary/30"
+                )}
               >
                 Consultant Dashboard
               </Button>
@@ -275,7 +303,12 @@ export default function Header() {
             <Link to="/booking" className="shrink-0">
               <Button
                 size="sm"
-                className="bg-primary hover:bg-primary/90 text-primary-foreground font-semibold text-xs xl:text-sm shadow-md shadow-primary/20 hover:shadow-lg hover:shadow-primary/30 hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 rounded-full px-3 lg:px-3.5 xl:px-4 py-1.5 h-8 xl:h-9 whitespace-nowrap"
+                className={cn(
+                  "font-semibold text-xs xl:text-sm hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 rounded-full px-3 lg:px-3.5 xl:px-4 py-1.5 h-8 xl:h-9 whitespace-nowrap",
+                  isNewYearActive
+                    ? "ny-btn-gold border border-amber-200/40"
+                    : "bg-primary hover:bg-primary/90 text-primary-foreground shadow-md shadow-primary/20 hover:shadow-lg hover:shadow-primary/30"
+                )}
               >
                 Book a Session
               </Button>

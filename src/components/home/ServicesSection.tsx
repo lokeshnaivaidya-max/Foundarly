@@ -1,8 +1,10 @@
 import { Rocket, BarChart3, Star } from "lucide-react";
 import { motion } from "framer-motion";
+import { useNewYearTheme } from "@/contexts/NewYearThemeContext";
 
 const services = [
   {
+    number: "01",
     icon: Rocket,
     title: "Career Acceleration",
     description: "Navigate career transitions, negotiate leadership roles, and build a strategic path to your next milestone.",
@@ -14,6 +16,7 @@ const services = [
     ),
   },
   {
+    number: "02",
     icon: BarChart3,
     title: "Business Strategy",
     description: "Refine your business model, optimize operations, and build scalable strategies with seasoned entrepreneurs.",
@@ -26,6 +29,7 @@ const services = [
     ),
   },
   {
+    number: "03",
     icon: Star,
     title: "Personal Growth",
     description: "Develop executive presence, overcome limiting beliefs, and cultivate the mindset of high-performing leaders.",
@@ -38,8 +42,21 @@ const services = [
 ];
 
 export default function ServicesSection() {
+  const { isNewYearActive } = useNewYearTheme();
+
   return (
-    <section className="py-24 bg-background relative overflow-hidden">
+    <section
+      className={`py-24 relative overflow-hidden ${
+        isNewYearActive ? "bg-[#040713]" : "bg-background"
+      }`}
+    >
+      {isNewYearActive && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-px ny-section-divider"
+        />
+      )}
+
       {/* Decorative dots */}
       <svg className="absolute top-0 right-0 w-64 h-64 opacity-[0.04] pointer-events-none" viewBox="0 0 200 200">
         {Array.from({ length: 8 }).map((_, row) =>
@@ -57,7 +74,11 @@ export default function ServicesSection() {
           viewport={{ once: true }}
           transition={{ duration: 0.7 }}
         >
-          <p className="text-primary text-sm font-semibold tracking-[0.15em] uppercase mb-3">What We Offer</p>
+          <p className={`text-sm font-semibold tracking-[0.18em] uppercase mb-3 ${
+            isNewYearActive ? "text-amber-200/90" : "text-primary"
+          }`}>
+            {isNewYearActive ? "2027 Advisory Pillars" : "What We Offer"}
+          </p>
           <h2 className="font-display text-3xl md:text-4xl font-bold">
             Focused Consulting. <span className="text-gradient-gold">Real Results.</span>
           </h2>
@@ -67,12 +88,14 @@ export default function ServicesSection() {
           {services.map((service, i) => (
             <motion.div
               key={service.title}
-              className="group relative bg-gradient-card border border-border rounded-2xl p-8 overflow-hidden cursor-default"
+              className={`group relative bg-gradient-card border rounded-2xl p-8 overflow-hidden cursor-default ${
+                isNewYearActive ? "border-amber-200/20" : "border-border"
+              }`}
               initial={{ opacity: 0, y: 40 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
               transition={{ duration: 0.6, delay: i * 0.15 }}
-              whileHover={{ y: -6, boxShadow: "0 20px 40px -12px hsl(45 100% 50% / 0.2)" }}
+              whileHover={{ y: -6, boxShadow: "0 20px 40px -12px hsl(45 100% 50% / 0.22)" }}
             >
               {/* Hover glow */}
               <div className="absolute inset-0 bg-gradient-to-br from-primary/0 to-primary/5 opacity-0 group-hover:opacity-100 transition-opacity duration-500 rounded-2xl pointer-events-none" />
@@ -80,22 +103,42 @@ export default function ServicesSection() {
               {/* Background SVG shape */}
               <div className="text-primary">{service.svg}</div>
 
-              <motion.div
-                className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center mb-6 group-hover:bg-primary/20 transition-colors duration-300"
-                whileHover={{ rotate: 10, scale: 1.1 }}
-                transition={{ type: "spring", stiffness: 300 }}
-              >
-                <service.icon size={24} className="text-primary" />
-              </motion.div>
+              <div className="flex items-center justify-between mb-6">
+                <motion.div
+                  className={`w-12 h-12 rounded-xl flex items-center justify-center transition-colors duration-300 ${
+                    isNewYearActive
+                      ? "bg-amber-300/12 border border-amber-200/25 group-hover:bg-amber-300/20"
+                      : "bg-primary/10 group-hover:bg-primary/20"
+                  }`}
+                  whileHover={{ rotate: 10, scale: 1.1 }}
+                  transition={{ type: "spring", stiffness: 300 }}
+                >
+                  <service.icon size={24} className={isNewYearActive ? "text-amber-300" : "text-primary"} />
+                </motion.div>
 
-              <h3 className="font-display text-xl font-semibold mb-3 group-hover:text-primary transition-colors">{service.title}</h3>
-              <p className="text-sm text-muted-foreground leading-relaxed">{service.description}</p>
+                {isNewYearActive && (
+                  <span className="font-display text-2xl font-bold tabular-nums text-slate-400/50 group-hover:text-amber-200/80 transition-colors">
+                    {service.number}
+                  </span>
+                )}
+              </div>
+
+              <h3 className={`font-display text-xl font-semibold mb-3 transition-colors ${
+                isNewYearActive ? "text-amber-50 group-hover:text-amber-200" : "group-hover:text-primary"
+              }`}>
+                {service.title}
+              </h3>
+              <p className={`text-sm leading-relaxed ${
+                isNewYearActive ? "text-slate-300" : "text-muted-foreground"
+              }`}>
+                {service.description}
+              </p>
 
               {/* Bottom accent line */}
               <motion.div
                 className="absolute bottom-0 left-0 h-0.5 bg-gradient-to-r from-primary/60 to-transparent"
                 initial={{ width: 0 }}
-                whileInView={{ width: "40%" }}
+                whileInView={{ width: "45%" }}
                 viewport={{ once: true }}
                 transition={{ delay: i * 0.15 + 0.4, duration: 0.8 }}
               />

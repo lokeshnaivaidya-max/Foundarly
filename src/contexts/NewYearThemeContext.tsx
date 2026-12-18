@@ -22,44 +22,48 @@ interface NewYearThemeContextValue {
   isScheduledActive: boolean;
   isPreviewActive: boolean;
   isDevMode: boolean;
+  isCelebrationVisible: boolean;
   disablePreview: () => void;
   togglePreview: () => void;
+  dismissCelebration: () => void;
+  replayCelebration: () => void;
 }
 
 const NewYearThemeContext = createContext<NewYearThemeContextValue | undefined>(undefined);
 
 const IS_DEV = Boolean(import.meta.env.DEV);
 const defaultClock = () => new Date();
+const NEW_YEAR_ENTERED_STORAGE_KEY = 'foundarly_newyear2027_entered';
 
 const NEW_YEAR_CSS_VARS: Record<string, string> = {
-  '--background': '222 42% 7%',
-  '--foreground': '42 38% 94%',
-  '--card': '222 32% 11%',
+  '--background': '224 52% 5%',
+  '--foreground': '42 42% 95%',
+  '--card': '224 40% 9%',
   '--card-foreground': '42 38% 94%',
-  '--popover': '222 32% 11%',
+  '--popover': '224 42% 9%',
   '--popover-foreground': '42 38% 94%',
-  '--primary': '43 74% 62%',
-  '--primary-foreground': '222 45% 8%',
-  '--secondary': '222 25% 16%',
-  '--secondary-foreground': '42 25% 88%',
-  '--muted': '222 24% 14%',
-  '--muted-foreground': '222 14% 72%',
+  '--primary': '43 76% 64%',
+  '--primary-foreground': '224 55% 6%',
+  '--secondary': '222 32% 14%',
+  '--secondary-foreground': '216 24% 88%',
+  '--muted': '223 30% 12%',
+  '--muted-foreground': '216 18% 72%',
   '--accent': '38 78% 54%',
-  '--accent-foreground': '222 45% 8%',
-  '--border': '42 35% 24%',
-  '--input': '222 24% 20%',
-  '--ring': '43 74% 62%',
-  '--gold-glow': '43 85% 65%',
+  '--accent-foreground': '224 55% 6%',
+  '--border': '42 36% 24%',
+  '--input': '223 28% 18%',
+  '--ring': '43 76% 64%',
+  '--gold-glow': '43 88% 66%',
   '--gold-muted': '40 45% 46%',
-  '--surface-elevated': '222 30% 13%',
-  '--sidebar-background': '222 42% 7%',
+  '--surface-elevated': '224 38% 11%',
+  '--sidebar-background': '224 52% 5%',
   '--sidebar-foreground': '42 38% 94%',
-  '--sidebar-primary': '43 74% 62%',
-  '--sidebar-primary-foreground': '222 45% 8%',
-  '--sidebar-accent': '222 24% 14%',
+  '--sidebar-primary': '43 76% 64%',
+  '--sidebar-primary-foreground': '224 55% 6%',
+  '--sidebar-accent': '223 30% 12%',
   '--sidebar-accent-foreground': '42 38% 94%',
-  '--sidebar-border': '42 35% 24%',
-  '--sidebar-ring': '43 74% 62%',
+  '--sidebar-border': '42 36% 24%',
+  '--sidebar-ring': '43 76% 64%',
 };
 
 function readStoredDevPreview(): string | null {
@@ -78,6 +82,32 @@ function writeStoredDevPreview(enabled: boolean): void {
       window.sessionStorage.setItem(NEW_YEAR_PREVIEW_STORAGE_KEY, 'true');
     } else {
       window.sessionStorage.removeItem(NEW_YEAR_PREVIEW_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage access restrictions
+  }
+}
+
+function readCelebrationEntered(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('autostart') === '1') {
+      return true;
+    }
+    return window.sessionStorage.getItem(NEW_YEAR_ENTERED_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function writeCelebrationEntered(entered: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (entered) {
+      window.sessionStorage.setItem(NEW_YEAR_ENTERED_STORAGE_KEY, 'true');
+    } else {
+      window.sessionStorage.removeItem(NEW_YEAR_ENTERED_STORAGE_KEY);
     }
   } catch {
     // Ignore storage access restrictions
@@ -120,10 +150,21 @@ export function NewYearThemeProvider({
   );
 
   const [state, setState] = useState(() => computeState(location.search));
+  const [celebrationEntered, setCelebrationEntered] = useState<boolean>(() =>
+    readCelebrationEntered()
+  );
 
   // Re-evaluate when URL search changes (e.g., ?newyear-preview=true or =false)
   useEffect(() => {
     setState(computeState(location.search));
+    const params = new URLSearchParams(location.search);
+    if (params.get('autostart') === '1') {
+      setCelebrationEntered(true);
+    } else if (IS_DEV && parseNewYearPreviewParam(location.search) === true) {
+      // Fresh preview link opens the full 3D celebration unless autostart=1 is specified
+      writeCelebrationEntered(false);
+      setCelebrationEntered(false);
+    }
   }, [location.search, computeState]);
 
   // Automatic IST midnight activation / deactivation boundary timer + visibility check
@@ -217,6 +258,8 @@ export function NewYearThemeProvider({
       disablePreview();
     } else {
       writeStoredDevPreview(true);
+      writeCelebrationEntered(false);
+      setCelebrationEntered(false);
       setState(
         resolveNewYearThemeState({
           now: clock(),
@@ -228,6 +271,23 @@ export function NewYearThemeProvider({
     }
   }, [clock, state.isPreviewActive, disablePreview]);
 
+  const dismissCelebration = useCallback(() => {
+    writeCelebrationEntered(true);
+    setCelebrationEntered(true);
+  }, []);
+
+  const replayCelebration = useCallback(() => {
+    if (!state.isActive) return;
+    writeCelebrationEntered(false);
+    setCelebrationEntered(false);
+  }, [state.isActive]);
+
+  const isLandingRoute =
+    location.pathname === '/' ||
+    location.pathname === '/home' ||
+    location.pathname === '/consultants';
+  const isCelebrationVisible = state.isActive && isLandingRoute && !celebrationEntered;
+
   return (
     <NewYearThemeContext.Provider
       value={{
@@ -235,8 +295,11 @@ export function NewYearThemeProvider({
         isScheduledActive: state.isScheduledActive,
         isPreviewActive: state.isPreviewActive,
         isDevMode: IS_DEV,
+        isCelebrationVisible,
         disablePreview,
         togglePreview,
+        dismissCelebration,
+        replayCelebration,
       }}
     >
       {children}
@@ -252,8 +315,11 @@ export function useNewYearTheme(): NewYearThemeContextValue {
       isScheduledActive: false,
       isPreviewActive: false,
       isDevMode: false,
+      isCelebrationVisible: false,
       disablePreview: () => {},
       togglePreview: () => {},
+      dismissCelebration: () => {},
+      replayCelebration: () => {},
     };
   }
   return ctx;

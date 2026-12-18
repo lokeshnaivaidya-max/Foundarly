@@ -8,9 +8,9 @@
 
 export const WHATSAPP_CONTACT = {
   name: 'Abhishek Agarwal',
-  phoneDisplay: '+91 70367 54307',
-  phoneDigits: '917036754307',
-  baseUrl: 'https://wa.me/917036754307',
+  phoneDisplay: '+91 63097 18064',
+  phoneDigits: '916309718064',
+  baseUrl: 'https://wa.me/916309718064',
   defaultMessage:
     'Hello Abhishek, I visited Foundarly and would like to know more about your services.',
 } as const;

@@ -2,19 +2,33 @@ import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { motion } from "framer-motion";
 import { useAuth } from "@/contexts/AuthContext";
+import { useNewYearTheme } from "@/contexts/NewYearThemeContext";
+import NewYearEffects from "@/components/NewYearEffects";
 
 export default function ClosingCTASection() {
-  const { profile, isAdmin, isConsultant } = useAuth();
+  const { isAdmin, isConsultant } = useAuth();
+  const { isNewYearActive } = useNewYearTheme();
   const isAdminRole = Boolean(isAdmin);
   const isConsultantRole = !isAdminRole && Boolean(isConsultant);
 
   return (
     <section className="py-24 bg-gradient-hero relative overflow-hidden">
+      {isNewYearActive && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-px ny-section-divider"
+        />
+      )}
+
+      {isNewYearActive && <NewYearEffects />}
+
       {/* Animated SVG rings */}
       {[300, 500, 700].map((size, i) => (
         <motion.div
           key={size}
-          className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-primary/10 pointer-events-none"
+          className={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full pointer-events-none ${
+            isNewYearActive ? "border border-amber-200/15" : "border border-primary/10"
+          }`}
           style={{ width: size, height: size }}
           animate={{ scale: [1, 1.06, 1], opacity: [0.3, 0.1, 0.3] }}
           transition={{ duration: 4 + i, delay: i * 0.8, repeat: Infinity, ease: "easeInOut" }}
@@ -22,12 +36,20 @@ export default function ClosingCTASection() {
       ))}
 
       {/* Gold glow center */}
-      <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[400px] h-[200px] bg-primary/8 blur-[80px] rounded-full pointer-events-none" />
+      <div
+        className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[520px] h-[280px] rounded-full pointer-events-none"
+        style={{
+          background:
+            "radial-gradient(ellipse at center, rgba(230, 194, 122, 0.14) 0%, rgba(230, 194, 122, 0.04) 48%, transparent 74%)",
+        }}
+      />
 
       {/* Decorative SVG — left */}
       <motion.svg
-        className="absolute left-8 top-1/2 -translate-y-1/2 opacity-10 pointer-events-none hidden md:block"
-        width="100" height="100" viewBox="0 0 100 100"
+        className="absolute left-8 top-1/2 -translate-y-1/2 opacity-15 pointer-events-none hidden md:block"
+        width="100"
+        height="100"
+        viewBox="0 0 100 100"
         animate={{ rotate: 360 }}
         transition={{ duration: 25, repeat: Infinity, ease: "linear" }}
       >
@@ -37,8 +59,10 @@ export default function ClosingCTASection() {
 
       {/* Decorative SVG — right */}
       <motion.svg
-        className="absolute right-8 top-1/2 -translate-y-1/2 opacity-10 pointer-events-none hidden md:block"
-        width="80" height="80" viewBox="0 0 80 80"
+        className="absolute right-8 top-1/2 -translate-y-1/2 opacity-15 pointer-events-none hidden md:block"
+        width="80"
+        height="80"
+        viewBox="0 0 80 80"
         animate={{ rotate: -360 }}
         transition={{ duration: 20, repeat: Infinity, ease: "linear" }}
       >
@@ -53,6 +77,12 @@ export default function ClosingCTASection() {
           viewport={{ once: true }}
           transition={{ duration: 0.8 }}
         >
+          {isNewYearActive && (
+            <p className="text-amber-200/90 text-xs sm:text-sm font-semibold tracking-[0.22em] uppercase mb-4">
+              Begin 2027 With Conviction
+            </p>
+          )}
+
           <motion.h2
             className="font-display text-3xl md:text-5xl font-bold max-w-3xl mx-auto leading-tight"
             initial={{ opacity: 0, scale: 0.95 }}
@@ -60,12 +90,23 @@ export default function ClosingCTASection() {
             viewport={{ once: true }}
             transition={{ duration: 0.7, delay: 0.1 }}
           >
-            Your Next Breakthrough Starts With{" "}
-            <span className="text-gradient-gold">One Conversation.</span>
+            {isNewYearActive ? (
+              <>
+                Make 2027 Your Defining{" "}
+                <span className="text-gradient-gold">Strategic Year.</span>
+              </>
+            ) : (
+              <>
+                Your Next Breakthrough Starts With{" "}
+                <span className="text-gradient-gold">One Conversation.</span>
+              </>
+            )}
           </motion.h2>
 
           <motion.p
-            className="mt-6 text-muted-foreground text-lg max-w-xl mx-auto"
+            className={`mt-6 text-lg max-w-xl mx-auto ${
+              isNewYearActive ? "text-slate-300" : "text-muted-foreground"
+            }`}
             initial={{ opacity: 0, y: 20 }}
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true }}
@@ -85,7 +126,12 @@ export default function ClosingCTASection() {
           >
             {isAdminRole ? (
               <Link to="/admin">
-                <Button size="lg" className="text-base px-10 py-6 glow-gold relative overflow-hidden group">
+                <Button
+                  size="lg"
+                  className={`text-base px-10 py-6 relative overflow-hidden group ${
+                    isNewYearActive ? "ny-btn-gold font-semibold" : "glow-gold"
+                  }`}
+                >
                   <motion.span
                     className="absolute inset-0 bg-white/10 rounded-md"
                     initial={{ x: "-100%" }}
@@ -97,7 +143,12 @@ export default function ClosingCTASection() {
               </Link>
             ) : isConsultantRole ? (
               <Link to="/consultant/dashboard">
-                <Button size="lg" className="text-base px-10 py-6 glow-gold relative overflow-hidden group">
+                <Button
+                  size="lg"
+                  className={`text-base px-10 py-6 relative overflow-hidden group ${
+                    isNewYearActive ? "ny-btn-gold font-semibold" : "glow-gold"
+                  }`}
+                >
                   <motion.span
                     className="absolute inset-0 bg-white/10 rounded-md"
                     initial={{ x: "-100%" }}
@@ -109,7 +160,12 @@ export default function ClosingCTASection() {
               </Link>
             ) : (
               <Link to="/booking">
-                <Button size="lg" className="text-base px-10 py-6 glow-gold relative overflow-hidden group">
+                <Button
+                  size="lg"
+                  className={`text-base px-10 py-6 relative overflow-hidden group ${
+                    isNewYearActive ? "ny-btn-gold font-semibold" : "glow-gold"
+                  }`}
+                >
                   <motion.span
                     className="absolute inset-0 bg-white/10 rounded-md"
                     initial={{ x: "-100%" }}

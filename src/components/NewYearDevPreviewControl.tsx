@@ -6,9 +6,9 @@ import { useNewYearTheme } from '@/contexts/NewYearThemeContext';
  * Completely stripped / unavailable in production builds (`import.meta.env.DEV === false`).
  */
 export default function NewYearDevPreviewControl() {
-  const { isDevMode, isPreviewActive, disablePreview } = useNewYearTheme();
+  const { isDevMode, isPreviewActive, isCelebrationVisible, disablePreview } = useNewYearTheme();
 
-  if (!isDevMode || !isPreviewActive) {
+  if (!isDevMode || !isPreviewActive || isCelebrationVisible) {
     return null;
   }
 
@@ -16,7 +16,7 @@ export default function NewYearDevPreviewControl() {
     <div
       role="status"
       aria-label="New Year 2027 Development Preview Active"
-      className="fixed bottom-4 left-4 z-40 flex items-center gap-2 rounded-full border border-amber-300/40 bg-slate-950/90 px-3 py-1.5 text-xs text-amber-100 shadow-lg backdrop-blur-md"
+      className="fixed bottom-4 left-4 z-40 flex items-center gap-2 rounded-lg border border-amber-300/35 bg-[#060B19]/95 px-3 py-1.5 text-xs text-amber-100 shadow-lg"
     >
       <Sparkles className="h-3.5 w-3.5 text-amber-300 shrink-0" aria-hidden="true" />
       <span className="font-medium whitespace-nowrap">2027 Preview</span>

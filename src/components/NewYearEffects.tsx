@@ -21,11 +21,12 @@ interface DustMote {
   phase: number;
 }
 
-const GOLD_PALETTE = [
+const CELEBRATION_PALETTE = [
   'rgba(255, 244, 210, ',
   'rgba(235, 204, 128, ',
   'rgba(218, 176, 72, ',
-  'rgba(250, 232, 184, ',
+  'rgba(226, 232, 240, ',
+  'rgba(186, 230, 253, ',
 ];
 
 const STATIC_STARS = [
@@ -39,7 +40,7 @@ const STATIC_STARS = [
 ];
 
 /**
- * Lightweight, GPU-friendly New Year 2027 champagne-gold fireworks & ambient embers.
+ * Lightweight, GPU-friendly New Year 2027 champagne-gold & silver ambient fireworks & embers.
  * - Respects `prefers-reduced-motion` (renders calm static starlight instead).
  * - Pauses automatically when tab is hidden or section scrolls out of view.
  * - Zero layout shift (`pointer-events-none`, `aria-hidden="true"`).
@@ -90,15 +91,15 @@ export function NewYearEffects({ className = '' }: { className?: string }) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
       // Keep mote density lightweight (especially on mobile)
-      const targetMotes = width < 640 ? 10 : 18;
+      const targetMotes = width < 640 ? 12 : 24;
       while (motes.length < targetMotes) {
         motes.push({
           x: Math.random() * width,
           y: Math.random() * height,
-          vx: (Math.random() - 0.5) * 0.14,
-          vy: -0.12 - Math.random() * 0.22,
-          radius: 1 + Math.random() * 1.6,
-          alpha: 0.18 + Math.random() * 0.35,
+          vx: (Math.random() - 0.5) * 0.16,
+          vy: -0.14 - Math.random() * 0.24,
+          radius: 1 + Math.random() * 1.7,
+          alpha: 0.2 + Math.random() * 0.38,
           phase: Math.random() * Math.PI * 2,
         });
       }
@@ -112,24 +113,25 @@ export function NewYearEffects({ className = '' }: { className?: string }) {
       // Place bursts along upper/side framing areas so center hero text stays crisp
       const leftSide = Math.random() < 0.5;
       const cx = leftSide
-        ? width * (0.12 + Math.random() * 0.22)
-        : width * (0.66 + Math.random() * 0.22);
-      const cy = height * (0.16 + Math.random() * 0.34);
+        ? width * (0.1 + Math.random() * 0.24)
+        : width * (0.66 + Math.random() * 0.24);
+      const cy = height * (0.14 + Math.random() * 0.36);
 
-      const count = width < 640 ? 16 : 26;
-      const colorPrefix = GOLD_PALETTE[Math.floor(Math.random() * GOLD_PALETTE.length)];
+      const count = width < 640 ? 18 : 28;
+      const colorPrefix =
+        CELEBRATION_PALETTE[Math.floor(Math.random() * CELEBRATION_PALETTE.length)];
 
       for (let i = 0; i < count; i++) {
         const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.22;
-        const speed = 0.75 + Math.random() * 1.45;
+        const speed = 0.8 + Math.random() * 1.55;
         sparks.push({
           x: cx,
           y: cy,
           vx: Math.cos(angle) * speed,
           vy: Math.sin(angle) * speed,
-          alpha: 0.85,
+          alpha: 0.9,
           decay: 0.011 + Math.random() * 0.009,
-          size: 1.2 + Math.random() * 1.4,
+          size: 1.2 + Math.random() * 1.5,
           color: colorPrefix,
         });
       }
@@ -155,12 +157,19 @@ export function NewYearEffects({ className = '' }: { className?: string }) {
     const onResize = () => resize();
     window.addEventListener('resize', onResize, { passive: true });
 
+    let lastRenderAt = 0;
+
     const render = (now: number) => {
       rafId = window.requestAnimationFrame(render);
 
       if (!isVisible || document.visibilityState !== 'visible') {
         return;
       }
+
+      if (now - lastRenderAt < 32) {
+        return;
+      }
+      lastRenderAt = now;
 
       ctx.clearRect(0, 0, width, height);
 

@@ -137,7 +137,15 @@ const PARTICLES = [
   { x: "50%", y: "5%", size: 3, delay: 1.8, dur: 6.5 },
 ];
 
-function ConsultantCard({ c, index }: { c: any; index: number }) {
+function ConsultantCard({
+  c,
+  index,
+  isNewYearActive,
+}: {
+  c: any;
+  index: number;
+  isNewYearActive: boolean;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const inView = useInView(ref, { once: true, margin: "-50px" });
   const { formatPrice } = useCurrency();
@@ -171,17 +179,25 @@ function ConsultantCard({ c, index }: { c: any; index: number }) {
       transition={{ duration: 0.55, delay: (index % 3) * 0.1, ease: [0.34, 1.56, 0.64, 1] }}
       whileHover={{ y: -8, transition: { duration: 0.25 } }}
       onClick={() => navigate(`/consultants/${c.id}`)}
-      className="group relative bg-gradient-card border border-border rounded-3xl p-6 overflow-hidden cursor-pointer flex flex-col justify-between hover:border-primary/50 transition-all duration-300"
-      style={{ boxShadow: "0 4px 24px -8px hsl(45 100% 50% / 0.06)" }}
+      className={`group relative bg-gradient-card border rounded-3xl p-6 overflow-hidden cursor-pointer flex flex-col justify-between transition-all duration-300 ${
+        isNewYearActive
+          ? "border-amber-200/20 hover:border-amber-300/50"
+          : "border-border hover:border-primary/50"
+      }`}
+      style={{ boxShadow: "0 4px 24px -8px hsl(45 100% 50% / 0.08)" }}
     >
       {/* Hover glow */}
       <div
         className="absolute inset-0 rounded-3xl opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none"
-        style={{ background: "radial-gradient(ellipse at 50% 0%, hsl(45 100% 50% / 0.09) 0%, transparent 70%)" }}
+        style={{ background: "radial-gradient(ellipse at 50% 0%, hsl(45 100% 50% / 0.11) 0%, transparent 70%)" }}
       />
       {/* Top accent line */}
       <motion.div
-        className="absolute top-0 left-0 h-[2px] bg-gradient-to-r from-primary to-amber-400 rounded-t-3xl"
+        className={`absolute top-0 left-0 h-[2px] rounded-t-3xl ${
+          isNewYearActive
+            ? "bg-gradient-to-r from-amber-200 via-amber-400 to-slate-200/70"
+            : "bg-gradient-to-r from-primary to-amber-400"
+        }`}
         initial={{ width: 0 }}
         animate={inView ? { width: "70%" } : {}}
         transition={{ duration: 0.7, delay: (index % 3) * 0.1 + 0.3 }}
@@ -230,14 +246,18 @@ function ConsultantCard({ c, index }: { c: any; index: number }) {
           </div>
         </div>
 
-        {/* Canonical Industry badges */}
+        {/* Canonical Industry labels */}
         {resolvedIndustries.length > 0 && (
           <div className="flex flex-wrap gap-1.5 mb-3">
             {resolvedIndustries.slice(0, 3).map((tag: string) => (
               <span
                 key={tag}
                 data-industry-tag={tag}
-                className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-primary/15 text-amber-900 dark:text-amber-300 border border-primary/35 flex items-center gap-1"
+                className={
+                  isNewYearActive
+                    ? "px-2 py-0.5 rounded-md text-[11px] font-medium bg-amber-300/10 text-amber-200/95 border border-amber-200/25 flex items-center gap-1"
+                    : "px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-primary/15 text-amber-900 dark:text-amber-300 border border-primary/35 flex items-center gap-1"
+                }
               >
                 <Tag className="w-2.5 h-2.5 shrink-0" />
                 {tag}
@@ -246,18 +266,39 @@ function ConsultantCard({ c, index }: { c: any; index: number }) {
           </div>
         )}
 
-        <p className="text-xs text-zinc-700 dark:text-zinc-300 leading-relaxed mb-4 line-clamp-2">
+        <p
+          className={`text-xs leading-relaxed mb-4 line-clamp-2 ${
+            isNewYearActive ? "text-slate-300" : "text-zinc-700 dark:text-zinc-300"
+          }`}
+        >
           {formattedBio}
         </p>
       </div>
 
       {/* Price + Profile Link + CTA */}
-      <div className="flex items-center justify-between pt-4 border-t border-border/60 mt-auto">
+      <div
+        className={`flex items-center justify-between pt-4 border-t mt-auto ${
+          isNewYearActive ? "border-amber-200/15" : "border-border/60"
+        }`}
+      >
         <div>
-          <p className="text-[10px] font-medium text-zinc-700 dark:text-zinc-300 uppercase tracking-wider">From</p>
-          <p className="font-display font-bold text-foreground text-base">
+          <p
+            className={`text-[10px] font-medium uppercase tracking-wider ${
+              isNewYearActive ? "text-slate-400" : "text-zinc-700 dark:text-zinc-300"
+            }`}
+          >
+            From
+          </p>
+          <p className="font-display font-bold text-foreground text-base tabular-nums">
             {formatPrice(c.pricing_60)}
-            <span className="text-[11px] text-zinc-700 dark:text-zinc-300 font-normal"> / hr</span>
+            <span
+              className={`text-[11px] font-normal ${
+                isNewYearActive ? "text-slate-300" : "text-zinc-700 dark:text-zinc-300"
+              }`}
+            >
+              {" "}
+              / hr
+            </span>
           </p>
         </div>
 
@@ -266,7 +307,11 @@ function ConsultantCard({ c, index }: { c: any; index: number }) {
             size="sm"
             variant="outline"
             aria-label={`View ${c.name} profile`}
-            className="text-xs rounded-full border-border text-zinc-800 dark:text-zinc-100 hover:border-primary hover:text-amber-800 dark:hover:text-amber-300 transition-colors"
+            className={`text-xs rounded-full transition-colors ${
+              isNewYearActive
+                ? "border-slate-300/25 bg-[#0A1124]/80 text-slate-100 hover:border-amber-300/60 hover:text-amber-100"
+                : "border-border text-zinc-800 dark:text-zinc-100 hover:border-primary hover:text-amber-800 dark:hover:text-amber-300"
+            }`}
             onClick={(e) => {
               e.stopPropagation();
               navigate(`/consultants/${c.id}`);
@@ -280,7 +325,11 @@ function ConsultantCard({ c, index }: { c: any; index: number }) {
             <Button
               size="sm"
               aria-label={`Book ${c.name}`}
-              className="glow-gold-sm text-xs font-semibold rounded-full bg-primary text-zinc-950 hover:bg-primary/90"
+              className={`text-xs font-semibold rounded-full ${
+                isNewYearActive
+                  ? "ny-btn-gold"
+                  : "glow-gold-sm bg-primary text-zinc-950 hover:bg-primary/90"
+              }`}
               onClick={(e) => {
                 e.stopPropagation();
                 navigate(`/booking?consultant=${c.id}`);
@@ -299,7 +348,7 @@ export default function ConsultantsPage() {
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [searchQuery, setSearchQuery] = useState("");
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
-  const { isNewYearActive } = useNewYearTheme();
+  const { isNewYearActive, replayCelebration } = useNewYearTheme();
   const containerRef = useRef<HTMLDivElement>(null);
   const mouseX = useMotionValue(0);
   const mouseY = useMotionValue(0);
@@ -396,7 +445,13 @@ export default function ConsultantsPage() {
         className="relative pt-36 pb-20 bg-gradient-hero overflow-hidden"
       >
         <div className="absolute inset-0 opacity-[0.025] pointer-events-none bg-[url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMDAiIGhlaWdodD0iMzAwIj48ZmlsdGVyIGlkPSJhIj48ZmVUdXJidWxlbmNlIHR5cGU9ImZyYWN0YWxOb2lzZSIgYmFzZUZyZXF1ZW5jeT0iLjc1IiBzdGl0Y2hUaWxlcz0ic3RpdGNoIi8+PC9maWx0ZXI+PHJlY3Qgd2lkdGg9IjEwMCUiIGhlaWdodD0iMTAwJSIgZmlsdGVyPSJ1cmwoI2EpIi8+PC9zdmc+')]" />
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[400px] rounded-full bg-primary/6 blur-[120px] pointer-events-none" />
+        <div
+          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[660px] h-[440px] rounded-full pointer-events-none"
+          style={{
+            background:
+              "radial-gradient(ellipse at center, rgba(230, 194, 122, 0.12) 0%, rgba(230, 194, 122, 0.03) 48%, transparent 72%)",
+          }}
+        />
         {[320, 500, 680].map((s, i) => (
           <motion.div
             key={s}
@@ -475,13 +530,15 @@ export default function ConsultantsPage() {
           </motion.div>
 
           <motion.p
-            className="mt-4 text-base md:text-lg text-zinc-700 dark:text-zinc-300 max-w-xl mx-auto"
+            className={`mt-4 text-base md:text-lg max-w-xl mx-auto ${
+              isNewYearActive ? "text-slate-300" : "text-zinc-700 dark:text-zinc-300"
+            }`}
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.6, delay: 0.5 }}
           >
             {isNewYearActive
-              ? "A new year of possibilities, growth and meaningful connections. Connect with vetted leaders across 29 business sectors."
+              ? "Step into 2027 with strategic clarity. Connect 1-on-1 with vetted leaders across 29 business sectors."
               : "Direct 1-on-1 access to vetted leaders across 29 business sectors."}
           </motion.p>
 
@@ -494,7 +551,9 @@ export default function ConsultantsPage() {
           >
             <Search
               aria-hidden="true"
-              className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-700 dark:text-zinc-200 pointer-events-none z-10"
+              className={`absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 pointer-events-none z-10 ${
+                isNewYearActive ? "text-amber-200" : "text-zinc-700 dark:text-zinc-200"
+              }`}
             />
             <Input
               aria-label="Search consultants by name, category, or industry skill"
@@ -505,25 +564,47 @@ export default function ConsultantsPage() {
                 backgroundColor: "rgba(255, 255, 255, 0.08)",
                 border: "1px solid rgba(255, 255, 255, 0.2)",
               }}
-              className="pl-11 pr-4 py-6 text-foreground placeholder:text-zinc-600 dark:placeholder:text-zinc-300 focus-visible:ring-2 focus-visible:ring-primary focus:border-primary rounded-full text-sm shadow-xl backdrop-blur-sm transition-colors"
+              className={`pl-11 pr-4 py-6 text-foreground placeholder:text-zinc-600 dark:placeholder:text-zinc-300 focus-visible:ring-2 focus-visible:ring-primary focus:border-primary rounded-full text-sm shadow-xl backdrop-blur-sm transition-colors ${
+                isNewYearActive ? "ring-1 ring-amber-200/30" : ""
+              }`}
             />
           </motion.div>
 
-          {/* How process works modal link */}
+          {/* How process works modal link + Replay Fireworks */}
           <motion.div
-            className="mt-6 flex items-center justify-center gap-2"
+            className="mt-6 flex flex-wrap items-center justify-center gap-3"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={{ delay: 0.9 }}
           >
-            <span className="text-xs text-zinc-700 dark:text-zinc-300">New to Foundarly?</span>
+            <span className={`text-xs ${isNewYearActive ? "text-slate-300" : "text-zinc-700 dark:text-zinc-300"}`}>
+              New to Foundarly?
+            </span>
             <HowItWorksModal showText buttonText="How booking works" />
+            {isNewYearActive && (
+              <>
+                <span aria-hidden="true" className="text-amber-200/35">·</span>
+                <button
+                  type="button"
+                  onClick={replayCelebration}
+                  className="text-xs font-medium text-amber-200/90 hover:text-amber-100 underline underline-offset-4 decoration-amber-300/40 hover:decoration-amber-200 transition-colors cursor-pointer"
+                >
+                  Replay 2027 3D Fireworks
+                </button>
+              </>
+            )}
           </motion.div>
         </div>
       </section>
 
       {/* ── Filter + Grid ── */}
-      <section className="py-12 bg-background relative">
+      <section className={`py-12 relative ${isNewYearActive ? "bg-[#040713]" : "bg-background"}`}>
+        {isNewYearActive && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-px ny-section-divider"
+          />
+        )}
         <div className="container mx-auto px-4 sm:px-6 relative z-10 max-w-7xl">
           {/* Enhanced Instagram-Style Circular "FILTER INDUSTRY" Bar */}
           <motion.div
@@ -609,7 +690,9 @@ export default function ConsultantsPage() {
                       <div
                         className={`p-[3px] rounded-full transition-all duration-300 ${
                           isSelected
-                            ? "bg-gradient-to-tr from-amber-500 via-yellow-400 to-amber-600 shadow-md shadow-primary/25 scale-105"
+                            ? isNewYearActive
+                              ? "bg-gradient-to-tr from-amber-200 via-amber-400 to-yellow-600 shadow-md shadow-amber-400/30 scale-105"
+                              : "bg-gradient-to-tr from-amber-500 via-yellow-400 to-amber-600 shadow-md shadow-primary/25 scale-105"
                             : "bg-transparent group-hover:bg-gradient-to-tr group-hover:from-border group-hover:to-primary/40"
                         }`}
                       >
@@ -679,7 +762,7 @@ export default function ConsultantsPage() {
           ) : filtered && filtered.length > 0 ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
               {filtered.map((c, i) => (
-                <ConsultantCard key={c.id} c={c} index={i} />
+                <ConsultantCard key={c.id} c={c} index={i} isNewYearActive={isNewYearActive} />
               ))}
             </div>
           ) : (

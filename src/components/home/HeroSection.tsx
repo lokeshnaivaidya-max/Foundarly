@@ -51,7 +51,7 @@ function HeroSection() {
   const { profile, isAdmin, isConsultant } = useAuth();
   const isAdminRole = Boolean(isAdmin);
   const isConsultantRole = !isAdminRole && Boolean(isConsultant);
-  const { isNewYearActive } = useNewYearTheme();
+  const { isNewYearActive, replayCelebration } = useNewYearTheme();
 
   const handleMouseMove = (e: React.MouseEvent) => {
     const rect = containerRef.current?.getBoundingClientRect();
@@ -64,19 +64,31 @@ function HeroSection() {
     <section
       ref={containerRef}
       onMouseMove={handleMouseMove}
-      className="relative bg-gradient-hero overflow-hidden pt-2 sm:pt-4 lg:pt-6 pb-12 sm:pb-16 lg:pb-20"
+      className={
+        isNewYearActive
+          ? "relative bg-gradient-hero overflow-hidden pt-10 sm:pt-12 lg:pt-14 pb-16 sm:pb-20 lg:pb-24 border-b border-amber-200/15"
+          : "relative bg-gradient-hero overflow-hidden pt-2 sm:pt-4 lg:pt-6 pb-12 sm:pb-16 lg:pb-20"
+      }
     >
       {/* Background effects */}
       <div className="absolute inset-0 opacity-[0.025] pointer-events-none bg-[url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMDAiIGhlaWdodD0iMzAwIj48ZmlsdGVyIGlkPSJhIj48ZmVUdXJidWxlbmNlIHR5cGU9ImZyYWN0YWxOb2lzZSIgYmFzZUZyZXF1ZW5jeT0iLjc1IiBzdGl0Y2hUaWxlcz0ic3RpdGNoIi8+PC9maWx0ZXI+PHJlY3Qgd2lkdGg9IjEwMCUiIGhlaWdodD0iMTAwJSIgZmlsdGVyPSJ1cmwoI2EpIi8+PC9zdmc+')]" />
-      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[500px] h-[400px] rounded-full bg-primary/6 blur-[120px] pointer-events-none" />
+      <div
+        className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[640px] h-[460px] rounded-full pointer-events-none"
+        style={{
+          background:
+            "radial-gradient(ellipse at center, rgba(230, 194, 122, 0.14) 0%, rgba(230, 194, 122, 0.04) 45%, transparent 72%)",
+        }}
+      />
 
       {/* Animated rings */}
       {[300, 480, 640].map((s, i) => (
         <motion.div
           key={s}
-          className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-primary/15 pointer-events-none"
+          className={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full pointer-events-none ${
+            isNewYearActive ? "border border-amber-200/15" : "border border-primary/15"
+          }`}
           style={{ width: s, height: s }}
-          animate={{ scale: [1, 1.05, 1], opacity: [0.15 - i * 0.04, 0.05, 0.15 - i * 0.04] }}
+          animate={{ scale: [1, 1.05, 1], opacity: [0.18 - i * 0.04, 0.06, 0.18 - i * 0.04] }}
           transition={{ duration: 5 + i, repeat: Infinity, ease: "easeInOut" }}
         />
       ))}
@@ -94,7 +106,7 @@ function HeroSection() {
         <circle cx="70" cy="70" r="42" fill="none" stroke="hsl(45,100%,50%)" strokeWidth="0.5" strokeDasharray="4 8" />
       </motion.svg>
 
-      {/* Subtle New Year 2027 Champagne-Gold Fireworks & Particles */}
+      {/* Subtle New Year 2027 Champagne-Gold & Silver Fireworks & Particles */}
       {isNewYearActive && <NewYearEffects />}
 
       {/* Particles */}
@@ -104,7 +116,7 @@ function HeroSection() {
 
       {/* Content — two-column split */}
       <div className="container mx-auto px-6 relative z-10">
-        <div className="flex flex-col lg:flex-row items-center gap-8 lg:gap-14">
+        <div className="flex flex-col lg:flex-row items-center gap-10 lg:gap-14">
 
           {/* LEFT — Text content */}
           <div className="w-full lg:w-1/2 flex flex-col items-center lg:items-start text-center lg:text-left">
@@ -113,11 +125,12 @@ function HeroSection() {
                 initial={{ opacity: 0, y: 18 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.6, delay: 0.15 }}
-                className="text-amber-300/95 font-sans text-xs sm:text-sm font-medium tracking-[0.2em] uppercase mb-5 flex items-center justify-center lg:justify-start gap-2.5 flex-wrap"
+                className="text-amber-200/95 font-sans text-xs sm:text-sm font-medium tracking-[0.22em] uppercase mb-5 flex items-center justify-center lg:justify-start gap-3 flex-wrap"
               >
-                <span>New Year 2027</span>
-                <span aria-hidden="true" className="text-amber-400/60">·</span>
-                <span className="text-amber-100/80">Foundarly Advisory</span>
+                <span className="h-px w-6 bg-amber-300/60 hidden sm:inline-block" aria-hidden="true" />
+                <span>Happy New Year 2027</span>
+                <span aria-hidden="true" className="text-slate-400">·</span>
+                <span className="text-slate-300">Foundarly Private Advisory</span>
               </motion.div>
             ) : (
               <motion.div
@@ -140,12 +153,12 @@ function HeroSection() {
               initial={{ opacity: 0, y: 30 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.8, delay: 0.4 }}
-              className="font-display text-4xl sm:text-5xl md:text-6xl font-bold leading-tight text-balance"
+              className="font-display text-4xl sm:text-5xl md:text-6xl font-bold leading-[1.08] text-balance"
             >
               {isNewYearActive ? (
                 <>
-                  Welcome to{" "}
-                  <span className="text-gradient-gold tabular-nums">2027</span>
+                  Strategic Clarity for{" "}
+                  <span className="text-gradient-gold tabular-nums">2027.</span>
                 </>
               ) : (
                 <>
@@ -159,10 +172,12 @@ function HeroSection() {
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.7, delay: 0.7 }}
-              className="mt-5 text-base md:text-lg text-muted-foreground max-w-lg leading-relaxed"
+              className={`mt-5 text-base md:text-lg max-w-lg leading-relaxed ${
+                isNewYearActive ? "text-slate-300" : "text-muted-foreground"
+              }`}
             >
               {isNewYearActive
-                ? "A new year of possibilities, growth and meaningful connections. Private 1-on-1 consultations with verified leaders in strategy and career transformation."
+                ? "Step into the new year with private 1-on-1 counsel from verified leaders in business strategy, executive growth, and founder transformation."
                 : "Private 1-on-1 video consultations with industry experts in career growth, business strategy, and personal transformation."}
             </motion.p>
 
@@ -170,47 +185,84 @@ function HeroSection() {
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.6, delay: 1 }}
-              className="mt-8 flex flex-col sm:flex-row gap-4"
+              className="mt-8 flex flex-wrap items-center justify-center lg:justify-start gap-3.5"
             >
               {isAdminRole ? (
                 <Link to="/admin">
-                  <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.97 }}>
-                    <Button size="lg" className="text-base px-8 py-6 glow-gold">
+                  <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.98 }}>
+                    <Button
+                      size="lg"
+                      className={`text-base px-8 py-6 whitespace-nowrap ${
+                        isNewYearActive ? "ny-btn-gold font-semibold" : "glow-gold"
+                      }`}
+                    >
                       Admin Dashboard
                     </Button>
                   </motion.div>
                 </Link>
               ) : isConsultantRole ? (
                 <Link to="/consultant/dashboard">
-                  <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.97 }}>
-                    <Button size="lg" className="text-base px-8 py-6 glow-gold">
+                  <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.98 }}>
+                    <Button
+                      size="lg"
+                      className={`text-base px-8 py-6 whitespace-nowrap ${
+                        isNewYearActive ? "ny-btn-gold font-semibold" : "glow-gold"
+                      }`}
+                    >
                       Consultant Dashboard
                     </Button>
                   </motion.div>
                 </Link>
               ) : (
                 <Link to="/booking">
-                  <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.97 }}>
-                    <Button size="lg" className="text-base px-8 py-6 glow-gold">
+                  <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.98 }}>
+                    <Button
+                      size="lg"
+                      className={`text-base px-8 py-6 whitespace-nowrap ${
+                        isNewYearActive ? "ny-btn-gold font-semibold" : "glow-gold"
+                      }`}
+                    >
                       Book Your Session
                     </Button>
                   </motion.div>
                 </Link>
               )}
               <Link to="/consultants">
-                <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.97 }}>
-                  <Button variant="outline" size="lg" className="text-base px-8 py-6 border-border hover:border-primary/50 hover:bg-secondary">
+                <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.98 }}>
+                  <Button
+                    variant="outline"
+                    size="lg"
+                    className={`text-base px-8 py-6 whitespace-nowrap ${
+                      isNewYearActive
+                        ? "border-slate-300/30 bg-[#0B1226]/70 text-slate-100 hover:border-amber-300/60 hover:bg-[#111B36] hover:text-amber-100"
+                        : "border-border hover:border-primary/50 hover:bg-secondary"
+                    }`}
+                  >
                     Explore Experts
                   </Button>
                 </motion.div>
               </Link>
             </motion.div>
 
+            {isNewYearActive && (
+              <div className="mt-4">
+                <button
+                  type="button"
+                  onClick={replayCelebration}
+                  className="text-xs font-medium text-amber-200/85 hover:text-amber-100 underline underline-offset-4 decoration-amber-300/40 hover:decoration-amber-200 transition-colors cursor-pointer"
+                >
+                  Replay 2027 3D Fireworks
+                </button>
+              </div>
+            )}
+
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               transition={{ duration: 0.8, delay: 1.3 }}
-              className="mt-10 flex flex-wrap items-center gap-5 text-xs text-muted-foreground"
+              className={`mt-9 flex flex-wrap items-center justify-center lg:justify-start gap-6 text-xs ${
+                isNewYearActive ? "text-slate-300" : "text-muted-foreground"
+              }`}
             >
               {[
                 { icon: Shield, label: "Secure Payments" },
@@ -224,7 +276,7 @@ function HeroSection() {
                   animate={{ opacity: 1, x: 0 }}
                   transition={{ delay: 1.4 + i * 0.15 }}
                 >
-                  <Icon size={14} className="text-primary" /> {label}
+                  <Icon size={14} className={isNewYearActive ? "text-amber-300" : "text-primary"} /> {label}
                 </motion.span>
               ))}
             </motion.div>
@@ -239,7 +291,11 @@ function HeroSection() {
           >
             {lottieData ? (
               <motion.div
-                className="w-full max-w-[480px] lg:max-w-[560px]"
+                className={
+                  isNewYearActive
+                    ? "w-full max-w-[480px] lg:max-w-[560px] rounded-3xl p-4 sm:p-6 border border-amber-200/20 bg-gradient-to-br from-[#0E1630]/80 via-[#070C1C]/90 to-[#040712]/95 shadow-[0_24px_60px_-20px_rgba(230,194,122,0.22)]"
+                    : "w-full max-w-[480px] lg:max-w-[560px]"
+                }
                 style={{ rotateX, rotateY, transformStyle: "preserve-3d" }}
               >
                 <Lottie animationData={lottieData} loop autoplay />

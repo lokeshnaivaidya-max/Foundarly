@@ -11,13 +11,19 @@ export default function Footer() {
 
   return (
     <footer
-      className={`border-t backdrop-blur-lg transition-colors duration-300 ${
+      className={`border-t backdrop-blur-lg transition-colors duration-300 relative overflow-hidden ${
         isNewYearActive
-          ? "border-amber-300/20 bg-[#0b0f1a]/95"
+          ? "border-amber-200/20 bg-[#030612]/98 text-slate-200"
           : "border-border/80 bg-background/95"
       }`}
     >
-      <div className="max-w-7xl mx-auto px-6 py-16">
+      {isNewYearActive && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-px ny-section-divider"
+        />
+      )}
+      <div className="max-w-7xl mx-auto px-6 py-16 relative z-10">
         <div className="grid grid-cols-1 md:grid-cols-5 gap-10">
           {/* Brand Info & Video CTA */}
           <div className="md:col-span-2 space-y-4">
@@ -167,7 +173,15 @@ export default function Footer() {
             © {new Date().getFullYear()} Foundarly. All rights reserved.
           </p>
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <span>By Founders • For Founders</span>
+            {isNewYearActive ? (
+              <>
+                <span className="text-amber-200/90 font-medium">New Year 2027 Edition</span>
+                <span aria-hidden="true">·</span>
+                <span>By Founders · For Founders</span>
+              </>
+            ) : (
+              <span>By Founders • For Founders</span>
+            )}
           </div>
         </div>
       </div>

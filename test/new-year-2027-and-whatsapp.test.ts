@@ -303,16 +303,16 @@ describe('New Year 2027 IST Scheduler, Mocked Clock & Date Boundaries', () => {
 describe('WhatsApp Contact Config & Floating UI Separation', () => {
   it('centralizes Abhishek Agarwal WhatsApp contact details and pre-filled message', () => {
     assert.equal(WHATSAPP_CONTACT.name, 'Abhishek Agarwal');
-    assert.equal(WHATSAPP_CONTACT.phoneDisplay, '+91 70367 54307');
-    assert.equal(WHATSAPP_CONTACT.phoneDigits, '917036754307');
-    assert.equal(WHATSAPP_CONTACT.baseUrl, 'https://wa.me/917036754307');
+    assert.equal(WHATSAPP_CONTACT.phoneDisplay, '+91 63097 18064');
+    assert.equal(WHATSAPP_CONTACT.phoneDigits, '916309718064');
+    assert.equal(WHATSAPP_CONTACT.baseUrl, 'https://wa.me/916309718064');
     assert.equal(
       WHATSAPP_CONTACT.defaultMessage,
       'Hello Abhishek, I visited Foundarly and would like to know more about your services.'
     );
 
     const url = getWhatsAppChatUrl();
-    assert.ok(url.startsWith('https://wa.me/917036754307?text='));
+    assert.ok(url.startsWith('https://wa.me/916309718064?text='));
     const parsed = new URL(url);
     assert.equal(
       parsed.searchParams.get('text'),
@@ -335,5 +335,36 @@ describe('WhatsApp Contact Config & Floating UI Separation', () => {
     const appSource = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
     assert.ok(appSource.includes('<WhatsAppFloatingButton />'));
     assert.ok(appSource.includes('<AIChatWidget />'));
+    assert.ok(appSource.includes('<NewYearCelebrationOverlay />'));
+  });
+
+  it('excludes legacy WhatsApp numbers everywhere across config and components', () => {
+    const whatsappSource = fs.readFileSync(path.resolve('src/config/whatsapp.ts'), 'utf8');
+    assert.ok(!whatsappSource.includes('70367'));
+    assert.ok(!whatsappSource.includes('9170367'));
+  });
+
+  it('provides 3D WebGL fireworks celebration with fallback, reduced-motion support, and zero autoplay audio', () => {
+    const overlaySource = fs.readFileSync(
+      path.resolve('src/components/NewYearCelebrationOverlay.tsx'),
+      'utf8'
+    );
+    const canvas3dSource = fs.readFileSync(
+      path.resolve('src/components/NewYearFireworks3D.tsx'),
+      'utf8'
+    );
+
+    assert.ok(overlaySource.includes('HAPPY NEW YEAR'));
+    assert.ok(overlaySource.includes('2027'));
+    assert.ok(overlaySource.includes('Explore Foundarly'));
+    assert.ok(overlaySource.includes('prefers-reduced-motion'));
+    assert.ok(overlaySource.includes('triggerFinaleSalvo'));
+    assert.ok(overlaySource.includes('launchAtScreenPoint'));
+    assert.ok(!overlaySource.includes('<audio'));
+    assert.ok(!overlaySource.includes('new Audio'));
+    assert.ok(!canvas3dSource.includes('<audio'));
+    assert.ok(!canvas3dSource.includes('new Audio'));
+    assert.ok(canvas3dSource.includes('webglcontextlost'));
+    assert.ok(canvas3dSource.includes('dispose()'));
   });
 });

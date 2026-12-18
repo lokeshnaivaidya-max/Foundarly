@@ -15,6 +15,7 @@ import AIChatWidget from "@/components/AIChatWidget";
 import WhatsAppFloatingButton from "@/components/WhatsAppFloatingButton";
 import NewYearDevPreviewControl from "@/components/NewYearDevPreviewControl";
 import NewYearCelebrationOverlay from "@/components/NewYearCelebrationOverlay";
+import NewYearWebsiteBackdrop from "@/components/NewYearWebsiteBackdrop";
 import { CookieConsent } from "@/components/CookieConsent";
 import { PaymentRealtimeListener } from "@/components/PaymentRealtimeListener";
 import ErrorBoundary from "@/components/ErrorBoundary";
@@ -160,6 +161,7 @@ const App = () => (
                       <WhatsAppFloatingButton />
                       <AIChatWidget />
                       <NewYearDevPreviewControl />
+                      <NewYearWebsiteBackdrop />
                       <NewYearCelebrationOverlay />
                       <CookieConsent />
                     <Suspense fallback={<PageLoader text="Loading..." />}>

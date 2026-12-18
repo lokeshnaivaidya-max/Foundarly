@@ -9,26 +9,35 @@ import {
   FIREWORK_PALETTES,
   FireworkPattern,
   SalvoShellPlan,
+  computeCursorLaunchTrajectory,
   createFinaleSalvoPlan,
   createOpeningSalvoPlan,
   generateBurstVectors,
 } from '@/utils/fireworksEngine';
 
+export interface LaunchAtScreenPointOptions {
+  mode?: 'click' | 'move';
+}
+
 export interface NewYearFireworks3DHandle {
-  launchAtScreenPoint: (clientX: number, clientY: number) => void;
+  launchAtScreenPoint: (
+    clientX: number,
+    clientY: number,
+    options?: LaunchAtScreenPointOptions
+  ) => void;
   triggerFinaleSalvo: () => void;
 }
 
 interface NewYearFireworks3DProps {
+  variant?: 'celebration' | 'ambient';
   onPhaseChange?: (phase: 'opening' | 'finale' | 'revealed') => void;
   onBurst?: (totalBursts: number) => void;
+  onPointerLaunch?: (totalLaunches: number) => void;
   onWebGLError?: () => void;
   className?: string;
 }
 
-const MAX_PARTICLES = 4200;
-const MAX_ROCKETS = 36;
-const STAR_COUNT = 640;
+const STAR_COUNT = 720;
 const PLANE_Z = -2;
 
 const PATTERNS: FireworkPattern[] = [
@@ -38,6 +47,7 @@ const PATTERNS: FireworkPattern[] = [
   'ring',
   'double_ring',
   'starburst',
+  'palm',
 ];
 
 const _scratchColor = new THREE.Color();
@@ -60,6 +70,7 @@ interface RocketSlot {
   pattern: FireworkPattern;
   paletteIndex: number;
   scale: number;
+  trailHex: number;
 }
 
 interface ScheduledLaunch {
@@ -82,14 +93,14 @@ const FIREWORK_VERTEX_SHADER = /* glsl */ `
     vColor = color;
     float twinkle = 1.0;
     if (aSparkle > 0.5) {
-      twinkle = 0.55 + 0.45 * sin(uTime * 22.0 + position.x * 7.3 + position.y * 5.1);
+      twinkle = 0.6 + 0.4 * sin(uTime * 24.0 + position.x * 7.3 + position.y * 5.1);
     }
     vAlpha = clamp(aAlpha * twinkle, 0.0, 1.0);
     vKind = aKind;
 
     vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
     float dist = max(-mvPosition.z, 1.0);
-    gl_PointSize = min(aSize * uPixelRatio * (420.0 / dist), 38.0 * uPixelRatio);
+    gl_PointSize = min(aSize * uPixelRatio * (450.0 / dist), 52.0 * uPixelRatio);
     gl_Position = projectionMatrix * mvPosition;
   }
 `;
@@ -105,13 +116,21 @@ const FIREWORK_FRAGMENT_SHADER = /* glsl */ `
     float d = length(uv) * 2.0;
     if (d > 1.0) discard;
 
-    // Hot luminous center + soft atmospheric halo
-    float core = exp(-d * d * (vKind > 1.5 ? 3.5 : 8.5));
-    float halo = pow(max(0.0, 1.0 - d), vKind > 1.5 ? 1.8 : 2.6) * 0.65;
-    float intensity = core + halo;
+    // Bright hot center + atmospheric aura + crisp starburst rays on flash & rocket heads
+    float corePower = vKind > 2.5 ? 2.6 : (vKind > 1.5 ? 3.2 : 7.5);
+    float core = exp(-d * d * corePower);
+    float halo = pow(max(0.0, 1.0 - d), vKind > 1.5 ? 1.55 : 2.3) * 0.72;
 
-    vec3 hotCore = mix(vColor, vec3(1.0, 0.98, 0.92), core * 0.62);
-    gl_FragColor = vec4(hotCore * intensity, intensity * vAlpha);
+    float ray = 0.0;
+    if (vKind > 1.5) {
+      float ax = max(0.0, 1.0 - abs(uv.x) * 18.0) * max(0.0, 1.0 - abs(uv.y) * 2.4);
+      float ay = max(0.0, 1.0 - abs(uv.y) * 18.0) * max(0.0, 1.0 - abs(uv.x) * 2.4);
+      ray = (ax + ay) * 0.48;
+    }
+
+    float intensity = core + halo + ray;
+    vec3 hotCore = mix(vColor, vec3(1.0, 0.99, 0.94), clamp(core * 0.68 + ray * 0.35, 0.0, 1.0));
+    gl_FragColor = vec4(hotCore * intensity, clamp(intensity * vAlpha, 0.0, 1.0));
   }
 `;
 
@@ -125,10 +144,10 @@ const STAR_VERTEX_SHADER = /* glsl */ `
 
   void main() {
     vColor = color;
-    float shimmer = 0.48 + 0.52 * sin(uTime * 1.4 + aPhase);
+    float shimmer = 0.5 + 0.5 * sin(uTime * 1.45 + aPhase);
     vAlpha = shimmer;
     vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-    gl_PointSize = aSize * uPixelRatio * (260.0 / max(-mvPosition.z, 1.0));
+    gl_PointSize = aSize * uPixelRatio * (270.0 / max(-mvPosition.z, 1.0));
     gl_Position = projectionMatrix * mvPosition;
   }
 `;
@@ -142,7 +161,7 @@ const STAR_FRAGMENT_SHADER = /* glsl */ `
     float d = length(uv) * 2.0;
     if (d > 1.0) discard;
     float glow = pow(1.0 - d, 2.2);
-    gl_FragColor = vec4(vColor, glow * vAlpha * 0.85);
+    gl_FragColor = vec4(vColor, glow * vAlpha * 0.88);
   }
 `;
 
@@ -162,21 +181,28 @@ function detectSoftwareWebGL(): boolean {
 }
 
 export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFireworks3DProps>(
-  function NewYearFireworks3D({ onPhaseChange, onBurst, onWebGLError, className = '' }, ref) {
+  function NewYearFireworks3D(
+    { variant = 'celebration', onPhaseChange, onBurst, onPointerLaunch, onWebGLError, className = '' },
+    ref
+  ) {
     const mountRef = useRef<HTMLDivElement>(null);
-    const callbacksRef = useRef({ onPhaseChange, onBurst, onWebGLError });
-    callbacksRef.current = { onPhaseChange, onBurst, onWebGLError };
+    const callbacksRef = useRef({ onPhaseChange, onBurst, onPointerLaunch, onWebGLError });
+    callbacksRef.current = { onPhaseChange, onBurst, onPointerLaunch, onWebGLError };
 
     const apiRef = useRef<{
-      launchAtScreenPoint: (clientX: number, clientY: number) => void;
+      launchAtScreenPoint: (
+        clientX: number,
+        clientY: number,
+        options?: LaunchAtScreenPointOptions
+      ) => void;
       triggerFinaleSalvo: () => void;
     } | null>(null);
 
     useImperativeHandle(
       ref,
       () => ({
-        launchAtScreenPoint: (clientX: number, clientY: number) => {
-          apiRef.current?.launchAtScreenPoint(clientX, clientY);
+        launchAtScreenPoint: (clientX, clientY, options) => {
+          apiRef.current?.launchAtScreenPoint(clientX, clientY, options);
         },
         triggerFinaleSalvo: () => {
           apiRef.current?.triggerFinaleSalvo();
@@ -188,6 +214,10 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
     useEffect(() => {
       const container = mountRef.current;
       if (!container) return;
+
+      const isAmbient = variant === 'ambient';
+      const maxParticles = isAmbient ? 5200 : 9000;
+      const maxRockets = isAmbient ? 28 : 48;
 
       const isSoftwareGl = detectSoftwareWebGL();
       let renderer: THREE.WebGLRenderer;
@@ -206,21 +236,30 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
       const pixelRatio = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.15;
+      renderer.toneMappingExposure = isAmbient ? 1.18 : 1.24;
       renderer.setPixelRatio(pixelRatio);
 
       const width = Math.max(container.clientWidth || window.innerWidth, 1);
       const height = Math.max(container.clientHeight || window.innerHeight, 1);
       renderer.setSize(width, height);
+      if (isAmbient) {
+        renderer.setClearColor(0x020510, 0);
+      }
+
       renderer.domElement.style.width = '100%';
       renderer.domElement.style.height = '100%';
       renderer.domElement.style.display = 'block';
       renderer.domElement.setAttribute('data-testid', 'newyear-fireworks-canvas');
+      renderer.domElement.setAttribute('data-variant', variant);
+      renderer.domElement.setAttribute('data-pointer-launches', '0');
+      renderer.domElement.setAttribute('data-burst-count', '0');
       container.appendChild(renderer.domElement);
 
       const scene = new THREE.Scene();
-      scene.background = new THREE.Color(0x030612);
-      scene.fog = new THREE.FogExp2(0x030612, 0.012);
+      if (!isAmbient) {
+        scene.background = new THREE.Color(0x020510);
+        scene.fog = new THREE.FogExp2(0x020510, 0.01);
+      }
 
       const camera = new THREE.PerspectiveCamera(52, width / height, 0.1, 180);
       camera.position.set(0, 1.5, 25);
@@ -239,17 +278,17 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
       const starPhases = new Float32Array(STAR_COUNT);
 
       for (let i = 0; i < STAR_COUNT; i++) {
-        starPositions[i * 3] = (Math.random() - 0.5) * 90;
-        starPositions[i * 3 + 1] = (Math.random() - 0.35) * 55;
+        starPositions[i * 3] = (Math.random() - 0.5) * 95;
+        starPositions[i * 3 + 1] = (Math.random() - 0.35) * 58;
         starPositions[i * 3 + 2] = -12 - Math.random() * 48;
 
         const isGoldDust = i % 3 === 0;
-        _scratchColor.setHex(isGoldDust ? 0xf6d88c : 0xdbeafe);
+        _scratchColor.setHex(isGoldDust ? 0xf7db91 : 0xe2e8f0);
         starColors[i * 3] = _scratchColor.r;
         starColors[i * 3 + 1] = _scratchColor.g;
         starColors[i * 3 + 2] = _scratchColor.b;
 
-        starSizes[i] = isGoldDust ? 1.4 + Math.random() * 1.8 : 0.9 + Math.random() * 1.4;
+        starSizes[i] = isGoldDust ? 1.5 + Math.random() * 1.9 : 0.9 + Math.random() * 1.5;
         starPhases[i] = Math.random() * Math.PI * 2;
       }
 
@@ -275,20 +314,20 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
       const starField = new THREE.Points(starGeometry, starMaterial);
       scene.add(starField);
 
-      // 2. Pre-allocated 3D Fireworks Particle Pool (zero per-frame allocations)
-      const pPos = new Float32Array(MAX_PARTICLES * 3);
-      const pVel = new Float32Array(MAX_PARTICLES * 3);
-      const pColor = new Float32Array(MAX_PARTICLES * 3);
-      const pSize = new Float32Array(MAX_PARTICLES);
-      const pAlpha = new Float32Array(MAX_PARTICLES);
-      const pLife = new Float32Array(MAX_PARTICLES);
-      const pMaxLife = new Float32Array(MAX_PARTICLES);
-      const pDrag = new Float32Array(MAX_PARTICLES);
-      const pGravity = new Float32Array(MAX_PARTICLES);
-      const pSparkle = new Float32Array(MAX_PARTICLES);
-      const pKind = new Float32Array(MAX_PARTICLES); // 0=spark, 1=trail, 2=flash
-      const pHasTrail = new Uint8Array(MAX_PARTICLES);
-      const pTrailCooldown = new Float32Array(MAX_PARTICLES);
+      // 2. Pre-allocated 3D Fireworks Particle Pool (zero per-frame GC churn)
+      const pPos = new Float32Array(maxParticles * 3);
+      const pVel = new Float32Array(maxParticles * 3);
+      const pColor = new Float32Array(maxParticles * 3);
+      const pSize = new Float32Array(maxParticles);
+      const pAlpha = new Float32Array(maxParticles);
+      const pLife = new Float32Array(maxParticles);
+      const pMaxLife = new Float32Array(maxParticles);
+      const pDrag = new Float32Array(maxParticles);
+      const pGravity = new Float32Array(maxParticles);
+      const pSparkle = new Float32Array(maxParticles);
+      const pKind = new Float32Array(maxParticles); // 0=spark, 1=trail, 2=flash, 3=rocketNose
+      const pHasTrail = new Uint8Array(maxParticles);
+      const pTrailCooldown = new Float32Array(maxParticles);
 
       const fwGeometry = new THREE.BufferGeometry();
       const posAttr = new THREE.BufferAttribute(pPos, 3);
@@ -348,7 +387,7 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
         hasTrail: number
       ) => {
         const idx = particleCursor;
-        particleCursor = (particleCursor + 1) % MAX_PARTICLES;
+        particleCursor = (particleCursor + 1) % maxParticles;
 
         const i3 = idx * 3;
         pPos[i3] = x;
@@ -372,10 +411,10 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
         pSparkle[idx] = sparkle;
         pKind[idx] = kind;
         pHasTrail[idx] = hasTrail;
-        pTrailCooldown[idx] = 0.03 + Math.random() * 0.03;
+        pTrailCooldown[idx] = 0.028 + Math.random() * 0.028;
       };
 
-      const rockets: RocketSlot[] = Array.from({ length: MAX_ROCKETS }, () => ({
+      const rockets: RocketSlot[] = Array.from({ length: maxRockets }, () => ({
         active: false,
         x: 0,
         y: 0,
@@ -387,14 +426,16 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
         targetY: 0,
         targetZ: 0,
         elapsed: 0,
-        duration: 0.65,
+        duration: 0.55,
         trailTimer: 0,
         pattern: 'chrysanthemum',
         paletteIndex: 0,
         scale: 1,
+        trailHex: 0xf7cf6b,
       }));
 
       let totalBursts = 0;
+      let totalPointerLaunches = 0;
 
       const detonateShell = (
         x: number,
@@ -405,13 +446,14 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
         scale: number
       ) => {
         totalBursts += 1;
+        renderer.domElement.setAttribute('data-burst-count', String(totalBursts));
         callbacksRef.current.onBurst?.(totalBursts);
 
         const palette = FIREWORK_PALETTES[paletteIndex % FIREWORK_PALETTES.length];
         _scratchColor.setHex(palette.primaryHex);
         _scratchColor2.setHex(palette.secondaryHex);
 
-        // Bright luminous detonation flash (controlled size so sparks stay crisp)
+        // Luminous detonation flash halo
         spawnParticle(
           x,
           y,
@@ -420,10 +462,10 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
           0,
           0,
           1.0,
-          0.95,
-          0.84,
-          3.4 * scale,
-          0.22,
+          0.96,
+          0.86,
+          4.4 * scale,
+          0.26,
           1.0,
           0,
           0,
@@ -431,12 +473,20 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
           0
         );
 
-        const sparkCount = pattern === 'willow' ? 128 : pattern === 'double_ring' ? 138 : 116;
-        const specs = generateBurstVectors(pattern, sparkCount);
-        const baseSpeed = (pattern === 'willow' ? 11.2 : 14.2) * scale;
-        const lifeBase = pattern === 'willow' ? 2.35 : 1.65;
-        const drag = pattern === 'willow' ? 0.945 : 0.956;
-        const gravity = pattern === 'willow' ? -3.6 : -4.4;
+        const baseCount = isAmbient
+          ? pattern === 'willow'
+            ? 84
+            : 76
+          : pattern === 'willow'
+            ? 148
+            : pattern === 'double_ring'
+              ? 156
+              : 132;
+        const specs = generateBurstVectors(pattern, baseCount);
+        const baseSpeed = (pattern === 'willow' ? 12.0 : 15.2) * scale;
+        const lifeBase = pattern === 'willow' ? 2.45 : 1.75;
+        const drag = pattern === 'willow' ? 0.946 : 0.957;
+        const gravity = pattern === 'willow' ? -3.4 : -4.2;
 
         for (let i = 0; i < specs.length; i++) {
           const spec = specs[i];
@@ -452,8 +502,8 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
             col.r,
             col.g,
             col.b,
-            (pattern === 'willow' ? 2.45 : 2.75) * scale,
-            lifeBase + Math.random() * 0.55,
+            (pattern === 'willow' ? 2.6 : 3.0) * scale,
+            lifeBase + Math.random() * 0.58,
             drag,
             gravity,
             spec.sparkle ? 1 : 0,
@@ -462,12 +512,12 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
           );
         }
 
-        // Inner champagne gold core sparkle cluster
-        const coreCount = 24;
+        // Inner champagne gold shimmer crown
+        const coreCount = isAmbient ? 14 : 28;
         for (let i = 0; i < coreCount; i++) {
           const theta = Math.random() * Math.PI * 2;
           const phi = Math.acos(2 * Math.random() - 1);
-          const speed = (3.2 + Math.random() * 2.8) * scale;
+          const speed = (3.6 + Math.random() * 3.0) * scale;
           spawnParticle(
             x,
             y,
@@ -476,12 +526,12 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
             Math.cos(phi) * speed,
             Math.sin(phi) * Math.sin(theta) * speed,
             1.0,
-            0.91,
-            0.66,
-            1.8,
-            0.95 + Math.random() * 0.35,
+            0.92,
+            0.68,
+            1.95,
+            1.05 + Math.random() * 0.35,
             0.93,
-            -2.4,
+            -2.2,
             1,
             1,
             0
@@ -491,14 +541,17 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
 
       const launchRocket = (
         launchX: number,
+        launchY: number,
+        launchZ: number,
         targetX: number,
         targetY: number,
         targetZ: number,
         pattern: FireworkPattern,
         paletteIndex: number,
         scale: number = 1,
-        duration: number = 0.62
+        duration: number = 0.56
       ) => {
+        const palette = FIREWORK_PALETTES[paletteIndex % FIREWORK_PALETTES.length];
         const slot = rockets.find((r) => !r.active);
         if (!slot) {
           detonateShell(targetX, targetY, targetZ, pattern, paletteIndex, scale);
@@ -506,11 +559,11 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
         }
         slot.active = true;
         slot.startX = launchX;
-        slot.startY = -12.5;
-        slot.startZ = targetZ - 1.5;
-        slot.x = slot.startX;
-        slot.y = slot.startY;
-        slot.z = slot.startZ;
+        slot.startY = launchY;
+        slot.startZ = launchZ;
+        slot.x = launchX;
+        slot.y = launchY;
+        slot.z = launchZ;
         slot.targetX = targetX;
         slot.targetY = targetY;
         slot.targetZ = targetZ;
@@ -520,28 +573,38 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
         slot.pattern = pattern;
         slot.paletteIndex = paletteIndex;
         slot.scale = scale;
+        slot.trailHex = palette.trailHex;
       };
 
       // Queue choreographed opening + finale launches
       const scheduledQueue: ScheduledLaunch[] = [];
-      for (const plan of createOpeningSalvoPlan()) {
-        scheduledQueue.push({ triggerAt: plan.delaySec, plan });
-      }
-      for (const plan of createFinaleSalvoPlan(1.95)) {
-        scheduledQueue.push({ triggerAt: plan.delaySec, plan });
+      if (isAmbient) {
+        const welcome = createOpeningSalvoPlan().slice(0, 4);
+        for (const plan of welcome) {
+          scheduledQueue.push({ triggerAt: plan.delaySec * 0.7, plan });
+        }
+      } else {
+        for (const plan of createOpeningSalvoPlan()) {
+          scheduledQueue.push({ triggerAt: plan.delaySec, plan });
+        }
+        for (const plan of createFinaleSalvoPlan(1.9)) {
+          scheduledQueue.push({ triggerAt: plan.delaySec, plan });
+        }
       }
 
       let elapsedTotal = 0;
-      let nextAmbientAt = 2.85;
+      let nextAmbientAt = isAmbient ? 1.5 : 2.75;
       let phaseSent: 'opening' | 'finale' | 'revealed' = 'opening';
-      callbacksRef.current.onPhaseChange?.('opening');
+      if (!isAmbient) {
+        callbacksRef.current.onPhaseChange?.('opening');
+      }
 
-      // Interactive pointer/click launch + external finale API
       apiRef.current = {
-        launchAtScreenPoint: (clientX: number, clientY: number) => {
+        launchAtScreenPoint: (clientX: number, clientY: number, options?: LaunchAtScreenPointOptions) => {
           const rect = renderer.domElement.getBoundingClientRect();
           if (rect.width <= 0 || rect.height <= 0) return;
 
+          const mode = options?.mode ?? 'click';
           const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
           const ndcY = -((clientY - rect.top) / rect.height) * 2 + 1;
 
@@ -549,28 +612,86 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
           const halfH = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) * dist;
           const halfW = halfH * camera.aspect;
 
-          const targetX = ndcX * halfW;
-          const targetY = camera.position.y + ndcY * halfH;
+          const traj = computeCursorLaunchTrajectory(
+            ndcX,
+            ndcY,
+            halfW,
+            halfH,
+            camera.position.y,
+            PLANE_Z,
+            (Math.random() - 0.5) * 1.4
+          );
+
           const pattern = PATTERNS[Math.floor(Math.random() * PATTERNS.length)];
           const paletteIndex = Math.floor(Math.random() * FIREWORK_PALETTES.length);
+          const scale = mode === 'click' ? 1.32 : 1.08;
+          const ascentDuration = mode === 'click' ? 0.2 : 0.28;
 
-          // Fast golden rocket launch straight to the exact clicked sky coordinate
+          totalPointerLaunches += 1;
+          renderer.domElement.setAttribute(
+            'data-pointer-launches',
+            String(totalPointerLaunches)
+          );
+          callbacksRef.current.onPointerLaunch?.(totalPointerLaunches);
+
+          // Immediate luminous glint spark at exact target sky coordinate
+          const palette = FIREWORK_PALETTES[paletteIndex];
+          _scratchColor.setHex(palette.primaryHex);
+          spawnParticle(
+            traj.targetX,
+            traj.targetY,
+            traj.targetZ,
+            0,
+            0,
+            0,
+            _scratchColor.r,
+            _scratchColor.g,
+            _scratchColor.b,
+            mode === 'click' ? 3.2 : 2.3,
+            0.22,
+            1.0,
+            0,
+            1,
+            2,
+            0
+          );
+
           launchRocket(
-            targetX + (Math.random() - 0.5) * 1.8,
-            targetX,
-            targetY,
-            PLANE_Z,
+            traj.launchX,
+            traj.launchY,
+            traj.launchZ,
+            traj.targetX,
+            traj.targetY,
+            traj.targetZ,
             pattern,
             paletteIndex,
-            1.28,
-            0.22
+            scale,
+            ascentDuration
           );
+
+          // Explicit click also fires a delicate asymmetric satellite burst nearby in celebration mode
+          if (mode === 'click' && !isAmbient) {
+            const offsetPattern = PATTERNS[(PATTERNS.indexOf(pattern) + 2) % PATTERNS.length];
+            const offsetPalette = (paletteIndex + 2) % FIREWORK_PALETTES.length;
+            launchRocket(
+              traj.launchX + (traj.targetX >= 0 ? -1.8 : 1.8),
+              traj.launchY,
+              traj.launchZ,
+              traj.targetX + (traj.targetX >= 0 ? -2.2 : 2.2),
+              Math.min(halfH + 1.0, traj.targetY + 1.4),
+              traj.targetZ - 0.8,
+              offsetPattern,
+              offsetPalette,
+              1.05,
+              0.3
+            );
+          }
         },
         triggerFinaleSalvo: () => {
           const finale = createFinaleSalvoPlan(0);
           for (const item of finale) {
             scheduledQueue.push({
-              triggerAt: elapsedTotal + item.delaySec * 0.5,
+              triggerAt: elapsedTotal + item.delaySec * 0.45,
               plan: item,
             });
           }
@@ -621,12 +742,14 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
         elapsedTotal += dt;
 
         // Choreography phase milestones (strictly monotonic)
-        if (phaseSent === 'opening' && elapsedTotal >= 1.9) {
-          phaseSent = 'finale';
-          callbacksRef.current.onPhaseChange?.('finale');
-        } else if (phaseSent !== 'revealed' && elapsedTotal >= 2.85) {
-          phaseSent = 'revealed';
-          callbacksRef.current.onPhaseChange?.('revealed');
+        if (!isAmbient) {
+          if (phaseSent === 'opening' && elapsedTotal >= 1.85) {
+            phaseSent = 'finale';
+            callbacksRef.current.onPhaseChange?.('finale');
+          } else if (phaseSent !== 'revealed' && elapsedTotal >= 2.8) {
+            phaseSent = 'revealed';
+            callbacksRef.current.onPhaseChange?.('revealed');
+          }
         }
 
         // Fire queued salvo launches
@@ -636,46 +759,54 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
             scheduledQueue.splice(i, 1);
             launchRocket(
               plan.launchX,
+              -13.5,
+              plan.targetZ - 1.5,
               plan.targetX,
               plan.targetY,
               plan.targetZ,
               plan.pattern,
               plan.paletteIndex,
               plan.scale,
-              0.42
+              0.4
             );
           }
         }
 
-        // Continuous celebration launches after opening finale
+        // Continuous celebration launches
         if (elapsedTotal >= nextAmbientAt) {
-          nextAmbientAt = elapsedTotal + 0.48 + Math.random() * 0.42;
+          nextAmbientAt = isAmbient
+            ? elapsedTotal + 1.35 + Math.random() * 0.85
+            : elapsedTotal + 0.45 + Math.random() * 0.42;
           const spreadX = Math.min(20, 10.5 * camera.aspect);
-          const targetX = (Math.random() - 0.5) * 2 * spreadX;
-          const targetY = 0.6 + Math.random() * 8.2;
-          const targetZ = -1.0 - Math.random() * 4.5;
+          const flankSide = Math.random() < 0.5 ? -1 : 1;
+          const targetX = isAmbient
+            ? flankSide * (spreadX * (0.4 + Math.random() * 0.55))
+            : (Math.random() - 0.5) * 2 * spreadX;
+          const targetY = isAmbient ? 2.2 + Math.random() * 7.2 : 0.6 + Math.random() * 8.4;
+          const targetZ = -1.2 - Math.random() * 4.5;
           const pattern = PATTERNS[Math.floor(Math.random() * PATTERNS.length)];
           const paletteIndex = Math.floor(Math.random() * FIREWORK_PALETTES.length);
           launchRocket(
-            targetX + (Math.random() - 0.5) * 4,
+            targetX + (Math.random() - 0.5) * 3.5,
+            -13.5,
+            targetZ - 1.5,
             targetX,
             targetY,
             targetZ,
             pattern,
             paletteIndex,
-            1.1 + Math.random() * 0.34,
-            0.46 + Math.random() * 0.2
+            isAmbient ? 1.05 + Math.random() * 0.25 : 1.15 + Math.random() * 0.35,
+            0.46 + Math.random() * 0.18
           );
         }
 
-        // Update active rising rockets
+        // Update active rising rockets & bright nose + trail sparks
         for (let i = 0; i < rockets.length; i++) {
           const r = rockets[i];
           if (!r.active) continue;
 
           r.elapsed += dt;
           const t = Math.min(r.elapsed / r.duration, 1);
-          // Smooth decelerating ascent curve
           const easeOut = 1 - (1 - t) * (1 - t);
           const prevX = r.x;
           const prevY = r.y;
@@ -684,24 +815,45 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
           r.y = r.startY + (r.targetY - r.startY) * easeOut;
           r.z = r.startZ + (r.targetZ - r.startZ) * easeOut;
 
-          // Golden sizzling rocket tail
+          // Bright visible rocket head every tick
+          spawnParticle(
+            r.x,
+            r.y,
+            r.z,
+            0,
+            0,
+            0,
+            1.0,
+            0.96,
+            0.84,
+            3.1,
+            0.06,
+            1.0,
+            0,
+            0,
+            3,
+            0
+          );
+
+          // Sizzling golden-tinted ascent trail
           r.trailTimer -= dt;
           if (r.trailTimer <= 0) {
-            r.trailTimer = 0.018;
-            const vx = (r.x - prevX) * -4 + (Math.random() - 0.5) * 0.9;
-            const vy = (r.y - prevY) * -4 - 1.2;
+            r.trailTimer = 0.012;
+            _scratchColor.setHex(r.trailHex);
+            const vx = (r.x - prevX) * -4.2 + (Math.random() - 0.5) * 1.1;
+            const vy = (r.y - prevY) * -4.2 - 1.4;
             spawnParticle(
               r.x,
               r.y,
               r.z,
               vx,
               vy,
-              (Math.random() - 0.5) * 0.8,
-              1.0,
-              0.86,
-              0.48,
-              1.55,
-              0.42,
+              (Math.random() - 0.5) * 0.85,
+              _scratchColor.r,
+              _scratchColor.g,
+              _scratchColor.b,
+              1.75,
+              0.46,
               0.92,
               -2.2,
               1,
@@ -717,7 +869,7 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
         }
 
         // Update active particles in pool
-        for (let i = 0; i < MAX_PARTICLES; i++) {
+        for (let i = 0; i < maxParticles; i++) {
           if (pLife[i] <= 0) continue;
 
           pLife[i] -= dt;
@@ -738,13 +890,13 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
           pPos[i3 + 2] += pVel[i3 + 2] * dt;
 
           const norm = pLife[i] / pMaxLife[i];
-          pAlpha[i] = norm * norm;
+          pAlpha[i] = Math.pow(norm, 1.35);
 
           // Emit golden ember trails from primary burst sparks
-          if (pHasTrail[i] === 1 && norm > 0.28) {
+          if (pHasTrail[i] === 1 && norm > 0.24) {
             pTrailCooldown[i] -= dt;
             if (pTrailCooldown[i] <= 0) {
-              pTrailCooldown[i] = 0.055 + Math.random() * 0.04;
+              pTrailCooldown[i] = 0.045 + Math.random() * 0.035;
               spawnParticle(
                 pPos[i3],
                 pPos[i3 + 1],
@@ -755,8 +907,8 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
                 0.98,
                 0.84,
                 0.5,
-                0.95,
-                0.35,
+                1.05,
+                0.38,
                 0.9,
                 -1.8,
                 0,
@@ -767,9 +919,8 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
           }
         }
 
-        // Subtle atmospheric camera drift aligned with screen-to-world lookAt
-        camera.position.x = Math.sin(elapsedTotal * 0.22) * 0.45;
-        camera.position.y = 1.5 + Math.cos(elapsedTotal * 0.18) * 0.25;
+        camera.position.x = Math.sin(elapsedTotal * 0.22) * 0.42;
+        camera.position.y = 1.5 + Math.cos(elapsedTotal * 0.18) * 0.22;
         camera.lookAt(0, 1.5, 0);
 
         starMaterial.uniforms.uTime.value = elapsedTotal;
@@ -812,7 +963,7 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
           container.removeChild(renderer.domElement);
         }
       };
-    }, []);
+    }, [variant]);
 
     return <div ref={mountRef} className={`w-full h-full ${className}`} />;
   }

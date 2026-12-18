@@ -344,15 +344,20 @@ describe('WhatsApp Contact Config & Floating UI Separation', () => {
     assert.ok(!whatsappSource.includes('9170367'));
   });
 
-  it('provides 3D WebGL fireworks celebration with fallback, reduced-motion support, and zero autoplay audio', () => {
+  it('provides interactive 3D WebGL fireworks celebration and sitewide ambient backdrop with reduced-motion and zero audio', () => {
     const overlaySource = fs.readFileSync(
       path.resolve('src/components/NewYearCelebrationOverlay.tsx'),
+      'utf8'
+    );
+    const backdropSource = fs.readFileSync(
+      path.resolve('src/components/NewYearWebsiteBackdrop.tsx'),
       'utf8'
     );
     const canvas3dSource = fs.readFileSync(
       path.resolve('src/components/NewYearFireworks3D.tsx'),
       'utf8'
     );
+    const appSource = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
 
     assert.ok(overlaySource.includes('HAPPY NEW YEAR'));
     assert.ok(overlaySource.includes('2027'));
@@ -360,6 +365,15 @@ describe('WhatsApp Contact Config & Floating UI Separation', () => {
     assert.ok(overlaySource.includes('prefers-reduced-motion'));
     assert.ok(overlaySource.includes('triggerFinaleSalvo'));
     assert.ok(overlaySource.includes('launchAtScreenPoint'));
+    assert.ok(overlaySource.includes('onPointerMove'));
+    assert.ok(overlaySource.includes('onPointerDown'));
+    assert.ok(overlaySource.includes('onTouchMove'));
+
+    assert.ok(appSource.includes('<NewYearWebsiteBackdrop />'));
+    assert.ok(backdropSource.includes('shouldTriggerPointerFirework'));
+    assert.ok(backdropSource.includes('pointermove'));
+    assert.ok(backdropSource.includes('touchmove'));
+
     assert.ok(!overlaySource.includes('<audio'));
     assert.ok(!overlaySource.includes('new Audio'));
     assert.ok(!canvas3dSource.includes('<audio'));

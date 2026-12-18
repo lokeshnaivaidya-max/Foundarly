@@ -3,7 +3,6 @@ import { Button } from "@/components/ui/button";
 import { motion } from "framer-motion";
 import { useAuth } from "@/contexts/AuthContext";
 import { useNewYearTheme } from "@/contexts/NewYearThemeContext";
-import NewYearEffects from "@/components/NewYearEffects";
 
 export default function ClosingCTASection() {
   const { isAdmin, isConsultant } = useAuth();
@@ -12,15 +11,17 @@ export default function ClosingCTASection() {
   const isConsultantRole = !isAdminRole && Boolean(isConsultant);
 
   return (
-    <section className="py-24 bg-gradient-hero relative overflow-hidden">
+    <section
+      className={`py-24 relative overflow-hidden ${
+        isNewYearActive ? "bg-transparent border-t border-amber-200/15" : "bg-gradient-hero"
+      }`}
+    >
       {isNewYearActive && (
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-0 top-0 h-px ny-section-divider"
         />
       )}
-
-      {isNewYearActive && <NewYearEffects />}
 
       {/* Animated SVG rings */}
       {[300, 500, 700].map((size, i) => (
@@ -116,65 +117,79 @@ export default function ClosingCTASection() {
           </motion.p>
 
           <motion.div
-            className="inline-block mt-10"
+            className="flex flex-wrap items-center justify-center gap-4 mt-10"
             initial={{ opacity: 0, y: 20 }}
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true }}
             transition={{ duration: 0.6, delay: 0.5 }}
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.97 }}
           >
-            {isAdminRole ? (
-              <Link to="/admin">
-                <Button
-                  size="lg"
-                  className={`text-base px-10 py-6 relative overflow-hidden group ${
-                    isNewYearActive ? "ny-btn-gold font-semibold" : "glow-gold"
-                  }`}
-                >
-                  <motion.span
-                    className="absolute inset-0 bg-white/10 rounded-md"
-                    initial={{ x: "-100%" }}
-                    whileHover={{ x: "100%" }}
-                    transition={{ duration: 0.5 }}
-                  />
-                  Go to Admin Dashboard
-                </Button>
-              </Link>
-            ) : isConsultantRole ? (
-              <Link to="/consultant/dashboard">
-                <Button
-                  size="lg"
-                  className={`text-base px-10 py-6 relative overflow-hidden group ${
-                    isNewYearActive ? "ny-btn-gold font-semibold" : "glow-gold"
-                  }`}
-                >
-                  <motion.span
-                    className="absolute inset-0 bg-white/10 rounded-md"
-                    initial={{ x: "-100%" }}
-                    whileHover={{ x: "100%" }}
-                    transition={{ duration: 0.5 }}
-                  />
-                  Go to Consultant Dashboard
-                </Button>
-              </Link>
-            ) : (
-              <Link to="/booking">
-                <Button
-                  size="lg"
-                  className={`text-base px-10 py-6 relative overflow-hidden group ${
-                    isNewYearActive ? "ny-btn-gold font-semibold" : "glow-gold"
-                  }`}
-                >
-                  <motion.span
-                    className="absolute inset-0 bg-white/10 rounded-md"
-                    initial={{ x: "-100%" }}
-                    whileHover={{ x: "100%" }}
-                    transition={{ duration: 0.5 }}
-                  />
-                  Book a Private Session
-                </Button>
-              </Link>
+            <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.97 }}>
+              {isAdminRole ? (
+                <Link to="/admin">
+                  <Button
+                    size="lg"
+                    className={`text-base px-10 py-6 relative overflow-hidden group ${
+                      isNewYearActive ? "ny-btn-gold font-semibold" : "glow-gold"
+                    }`}
+                  >
+                    <motion.span
+                      className="absolute inset-0 bg-white/10 rounded-md"
+                      initial={{ x: "-100%" }}
+                      whileHover={{ x: "100%" }}
+                      transition={{ duration: 0.5 }}
+                    />
+                    Go to Admin Dashboard
+                  </Button>
+                </Link>
+              ) : isConsultantRole ? (
+                <Link to="/consultant/dashboard">
+                  <Button
+                    size="lg"
+                    className={`text-base px-10 py-6 relative overflow-hidden group ${
+                      isNewYearActive ? "ny-btn-gold font-semibold" : "glow-gold"
+                    }`}
+                  >
+                    <motion.span
+                      className="absolute inset-0 bg-white/10 rounded-md"
+                      initial={{ x: "-100%" }}
+                      whileHover={{ x: "100%" }}
+                      transition={{ duration: 0.5 }}
+                    />
+                    Go to Consultant Dashboard
+                  </Button>
+                </Link>
+              ) : (
+                <Link to="/booking">
+                  <Button
+                    size="lg"
+                    className={`text-base px-10 py-6 relative overflow-hidden group ${
+                      isNewYearActive ? "ny-btn-gold font-semibold" : "glow-gold"
+                    }`}
+                  >
+                    <motion.span
+                      className="absolute inset-0 bg-white/10 rounded-md"
+                      initial={{ x: "-100%" }}
+                      whileHover={{ x: "100%" }}
+                      transition={{ duration: 0.5 }}
+                    />
+                    Book a Private Session
+                  </Button>
+                </Link>
+              )}
+            </motion.div>
+
+            {isNewYearActive && (
+              <Button
+                type="button"
+                size="lg"
+                variant="outline"
+                onClick={() =>
+                  window.dispatchEvent(new CustomEvent("foundarly:launch-salvo", { detail: { intensity: "finale" } }))
+                }
+                className="text-base px-8 py-6 border-amber-200/35 bg-[#080D1F]/80 text-amber-100 hover:bg-amber-300/15 hover:border-amber-200/65 hover:text-amber-50 cursor-pointer"
+              >
+                Launch 2027 Finale
+              </Button>
             )}
           </motion.div>
         </motion.div>

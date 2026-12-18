@@ -8,10 +8,17 @@ import ConsultantsSection from "@/components/home/ConsultantsSection";
 import TestimonialsSection from "@/components/home/TestimonialsSection";
 import TrustSection from "@/components/home/TrustSection";
 import ClosingCTASection from "@/components/home/ClosingCTASection";
+import { useNewYearTheme } from "@/contexts/NewYearThemeContext";
 
 const Index = () => {
+  const { isNewYearActive } = useNewYearTheme();
+
   return (
-    <div className="min-h-screen bg-background">
+    <div
+      className={`min-h-screen ${
+        isNewYearActive ? "bg-transparent relative z-10" : "bg-background"
+      }`}
+    >
       <HomeSEO />
       <Header />
       <main>

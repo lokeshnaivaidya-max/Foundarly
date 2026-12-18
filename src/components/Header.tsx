@@ -162,15 +162,21 @@ export default function Header() {
               {logoText}
             </span>
           )}
+          {isNewYearActive && (
+            <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-semibold tracking-[0.18em] uppercase text-amber-200/90 border-l border-amber-200/25 pl-2">
+              <span aria-hidden="true" className="text-amber-300/70">·</span>
+              <span className="tabular-nums">2027</span>
+            </span>
+          )}
         </Link>
 
         {/* Centered Desktop Navigation Bar */}
         <nav
           className={cn(
-            "hidden lg:flex items-center gap-0.5 xl:gap-1 p-1 rounded-full shrink min-w-0 border",
+            "hidden lg:flex items-center gap-0.5 xl:gap-1 shrink min-w-0",
             isNewYearActive
-              ? "bg-[#0B1226]/95 border-amber-200/20"
-              : "bg-secondary/40 backdrop-blur-md border-border/40"
+              ? "px-2 py-1"
+              : "p-1 rounded-full border bg-secondary/40 backdrop-blur-md border-border/40"
           )}
         >
           {navLinks.map((link) => {
@@ -180,7 +186,8 @@ export default function Header() {
                 key={link.path}
                 to={link.path}
                 className={cn(
-                  "relative px-2 lg:px-2 xl:px-2.5 2xl:px-3.5 py-1 text-xs xl:text-[13px] 2xl:text-sm font-medium transition-all duration-200 whitespace-nowrap rounded-full shrink-0",
+                  "relative px-2 lg:px-2 xl:px-2.5 2xl:px-3.5 py-1.5 text-xs xl:text-[13px] 2xl:text-sm font-medium transition-all duration-200 whitespace-nowrap shrink-0",
+                  isNewYearActive ? "" : "rounded-full",
                   active
                     ? isNewYearActive
                       ? "text-amber-200 font-semibold"
@@ -190,18 +197,20 @@ export default function Header() {
                       : "text-muted-foreground hover:text-foreground"
                 )}
               >
-                {active && (
-                  <motion.div
-                    layoutId="navbar-active-pill"
-                    className={cn(
-                      "absolute inset-0 rounded-full z-0 border",
-                      isNewYearActive
-                        ? "bg-amber-300/15 border-amber-200/35"
-                        : "bg-primary/15 border-primary/30"
-                    )}
-                    transition={{ type: "spring", stiffness: 400, damping: 30 }}
-                  />
-                )}
+                {active &&
+                  (isNewYearActive ? (
+                    <motion.div
+                      layoutId="navbar-active-underline"
+                      className="absolute inset-x-2 -bottom-0.5 h-[2px] bg-gradient-to-r from-amber-200 via-amber-400 to-amber-200 rounded-full"
+                      transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                    />
+                  ) : (
+                    <motion.div
+                      layoutId="navbar-active-pill"
+                      className="absolute inset-0 rounded-full z-0 border bg-primary/15 border-primary/30"
+                      transition={{ type: "spring", stiffness: 400, damping: 30 }}
+                    />
+                  ))}
                 <span className="relative z-10">{link.label}</span>
               </Link>
             );
@@ -211,14 +220,22 @@ export default function Header() {
         {/* Right Action Area */}
         <div className="hidden lg:flex items-center gap-1.5 xl:gap-2 2xl:gap-2.5 shrink-0 min-w-0">
           {/* Grouped Social & Intro Video Pill */}
-          <div className="flex items-center gap-0.5 bg-secondary/50 border border-border/60 p-0.5 rounded-full shrink-0">
+          <div className={cn(
+            "flex items-center gap-0.5 border p-0.5 rounded-full shrink-0",
+            isNewYearActive
+              ? "bg-[#081024] border-amber-200/20"
+              : "bg-secondary/50 border-border/60"
+          )}>
             <a
               href="https://youtube.com/@foundarly?si=ZHlc2Swj3Rtm37Kn"
               target="_blank"
               rel="noopener noreferrer"
               aria-label="YouTube"
               title="Foundarly YouTube Channel"
-              className="p-1.5 text-muted-foreground hover:text-red-500 hover:scale-110 transition-all rounded-full hover:bg-background"
+              className={cn(
+                "p-1.5 hover:text-red-500 hover:scale-110 transition-all rounded-full",
+                isNewYearActive ? "text-slate-300 hover:bg-[#101B38]" : "text-muted-foreground hover:bg-background"
+              )}
             >
               <Youtube className="w-3.5 h-3.5" />
             </a>
@@ -228,7 +245,10 @@ export default function Header() {
               rel="noopener noreferrer"
               aria-label="Instagram"
               title="Foundarly Instagram"
-              className="p-1.5 text-muted-foreground hover:text-pink-500 hover:scale-110 transition-all rounded-full hover:bg-background"
+              className={cn(
+                "p-1.5 hover:text-pink-500 hover:scale-110 transition-all rounded-full",
+                isNewYearActive ? "text-slate-300 hover:bg-[#101B38]" : "text-muted-foreground hover:bg-background"
+              )}
             >
               <Instagram className="w-3.5 h-3.5" />
             </a>
@@ -249,7 +269,12 @@ export default function Header() {
               <Button
                 variant="ghost"
                 size="sm"
-                className="text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-secondary/60 rounded-full px-2.5 xl:px-3 h-8 whitespace-nowrap"
+                className={cn(
+                  "text-xs font-medium rounded-full px-2.5 xl:px-3 h-8 whitespace-nowrap",
+                  isNewYearActive
+                    ? "text-slate-200 hover:text-amber-200 hover:bg-amber-200/10"
+                    : "text-muted-foreground hover:text-foreground hover:bg-secondary/60"
+                )}
               >
                 Become an Expert
               </Button>
@@ -259,9 +284,14 @@ export default function Header() {
           {!user && (
             <Link to="/login" className="shrink-0">
               <Button
-                variant="ghost"
+                variant={isNewYearActive ? "outline" : "ghost"}
                 size="sm"
-                className="text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-secondary/60 rounded-full px-2.5 xl:px-3 h-8"
+                className={cn(
+                  "text-xs font-medium rounded-full px-2.5 xl:px-3 h-8",
+                  isNewYearActive
+                    ? "border-amber-200/30 bg-[#081024] text-amber-100 hover:bg-amber-300/15 hover:border-amber-200/60"
+                    : "text-muted-foreground hover:text-foreground hover:bg-secondary/60"
+                )}
               >
                 Sign In
               </Button>

@@ -68,7 +68,6 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useNewYearTheme } from "@/contexts/NewYearThemeContext";
-import NewYearEffects from "@/components/NewYearEffects";
 
 const CATEGORY_FALLBACK_ICONS: Record<string, LucideIcon> = {
   "Lodging / Hotel": Hotel,
@@ -179,10 +178,10 @@ function ConsultantCard({
       transition={{ duration: 0.55, delay: (index % 3) * 0.1, ease: [0.34, 1.56, 0.64, 1] }}
       whileHover={{ y: -8, transition: { duration: 0.25 } }}
       onClick={() => navigate(`/consultants/${c.id}`)}
-      className={`group relative bg-gradient-card border rounded-3xl p-6 overflow-hidden cursor-pointer flex flex-col justify-between transition-all duration-300 ${
+      className={`group relative border rounded-3xl p-6 overflow-hidden cursor-pointer flex flex-col justify-between transition-all duration-300 ${
         isNewYearActive
-          ? "border-amber-200/20 hover:border-amber-300/50"
-          : "border-border hover:border-primary/50"
+          ? "ny-card-obsidian border-amber-200/20 hover:border-amber-300/50"
+          : "bg-gradient-card border-border hover:border-primary/50"
       }`}
       style={{ boxShadow: "0 4px 24px -8px hsl(45 100% 50% / 0.08)" }}
     >
@@ -206,7 +205,13 @@ function ConsultantCard({
       <div>
         {/* Header Avatar + Name + Verified Badge */}
         <div className="flex items-start gap-4 mb-4">
-          <Avatar className="w-14 h-14 rounded-2xl border-2 border-primary/20 shadow-md overflow-hidden shrink-0 group-hover:border-primary transition-colors">
+          <Avatar
+            className={`w-14 h-14 rounded-2xl border-2 shadow-md overflow-hidden shrink-0 transition-colors ${
+              isNewYearActive
+                ? "border-amber-200/35 group-hover:border-amber-300"
+                : "border-primary/20 group-hover:border-primary"
+            }`}
+          >
             <AvatarImage
               src={c.image_url || (c.gender === "female" ? "/female-default.jpg" : "/male-default.png")}
               alt={c.name}
@@ -226,11 +231,23 @@ function ConsultantCard({
 
           <div className="flex-1 min-w-0">
             <div className="flex items-center justify-between gap-1">
-              <h3 className="font-display text-lg font-bold text-foreground group-hover:text-amber-700 dark:group-hover:text-primary transition-colors duration-200 truncate">
+              <h3
+                className={`font-display text-lg font-bold transition-colors duration-200 truncate ${
+                  isNewYearActive
+                    ? "text-amber-50 group-hover:text-amber-200"
+                    : "text-foreground group-hover:text-amber-700 dark:group-hover:text-primary"
+                }`}
+              >
                 {c.name}
               </h3>
-              <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/15 border border-primary/35 text-amber-900 dark:text-amber-300 text-[10px] font-semibold shrink-0">
-                <BadgeCheck className="h-3 w-3 text-amber-700 dark:text-amber-300" />
+              <div
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-semibold shrink-0 ${
+                  isNewYearActive
+                    ? "bg-amber-300/15 border-amber-200/35 text-amber-200"
+                    : "bg-primary/15 border-primary/35 text-amber-900 dark:text-amber-300"
+                }`}
+              >
+                <BadgeCheck className={`h-3 w-3 ${isNewYearActive ? "text-amber-300" : "text-amber-700 dark:text-amber-300"}`} />
                 <span>Verified</span>
               </div>
             </div>
@@ -238,8 +255,12 @@ function ConsultantCard({
             <p className="text-xs text-gradient-gold font-semibold mt-0.5 truncate">{c.title}</p>
 
             {c.location && (
-              <p className="text-[11px] text-zinc-700 dark:text-zinc-300 flex items-center gap-1 mt-1 truncate">
-                <MapPin className="w-3 h-3 text-amber-700 dark:text-amber-300 shrink-0" />
+              <p
+                className={`text-[11px] flex items-center gap-1 mt-1 truncate ${
+                  isNewYearActive ? "text-slate-300" : "text-zinc-700 dark:text-zinc-300"
+                }`}
+              >
+                <MapPin className={`w-3 h-3 shrink-0 ${isNewYearActive ? "text-amber-300" : "text-amber-700 dark:text-amber-300"}`} />
                 {c.location}
               </p>
             )}
@@ -434,7 +455,7 @@ export default function ConsultantsPage() {
   const headerInView = useInView(headerRef, { once: true });
 
   return (
-    <div className="min-h-screen bg-background overflow-x-hidden">
+    <div className={`min-h-screen overflow-x-hidden ${isNewYearActive ? "bg-transparent relative z-10" : "bg-background"}`}>
       <ConsultantsSEO />
       <Header />
 
@@ -442,7 +463,9 @@ export default function ConsultantsPage() {
       <section
         ref={containerRef}
         onMouseMove={handleMouseMove}
-        className="relative pt-36 pb-20 bg-gradient-hero overflow-hidden"
+        className={`relative pt-36 pb-20 overflow-hidden ${
+          isNewYearActive ? "bg-transparent border-b border-amber-200/15" : "bg-gradient-hero"
+        }`}
       >
         <div className="absolute inset-0 opacity-[0.025] pointer-events-none bg-[url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMDAiIGhlaWdodD0iMzAwIj48ZmlsdGVyIGlkPSJhIj48ZmVUdXJidWxlbmNlIHR5cGU9ImZyYWN0YWxOb2lzZSIgYmFzZUZyZXF1ZW5jeT0iLjc1IiBzdGl0Y2hUaWxlcz0ic3RpdGNoIi8+PC9maWx0ZXI+PHJlY3Qgd2lkdGg9IjEwMCUiIGhlaWdodD0iMTAwJSIgZmlsdGVyPSJ1cmwoI2EpIi8+PC9zdmc+')]" />
         <div
@@ -461,8 +484,7 @@ export default function ConsultantsPage() {
             transition={{ duration: 5 + i, repeat: Infinity, ease: "easeInOut" }}
           />
         ))}
-        {isNewYearActive && <NewYearEffects />}
-        {PARTICLES.map((p, i) => (
+        {!isNewYearActive && PARTICLES.map((p, i) => (
           <Particle key={i} {...p} />
         ))}
 
@@ -564,8 +586,10 @@ export default function ConsultantsPage() {
                 backgroundColor: "rgba(255, 255, 255, 0.08)",
                 border: "1px solid rgba(255, 255, 255, 0.2)",
               }}
-              className={`pl-11 pr-4 py-6 text-foreground placeholder:text-zinc-600 dark:placeholder:text-zinc-300 focus-visible:ring-2 focus-visible:ring-primary focus:border-primary rounded-full text-sm shadow-xl backdrop-blur-sm transition-colors ${
-                isNewYearActive ? "ring-1 ring-amber-200/30" : ""
+              className={`pl-11 pr-4 py-6 focus-visible:ring-2 focus-visible:ring-primary focus:border-primary rounded-full text-sm shadow-xl transition-colors ${
+                isNewYearActive
+                  ? "text-amber-50 placeholder:text-slate-300 ring-1 ring-amber-200/35"
+                  : "text-foreground placeholder:text-zinc-600 dark:placeholder:text-zinc-300 backdrop-blur-sm"
               }`}
             />
           </motion.div>
@@ -586,10 +610,20 @@ export default function ConsultantsPage() {
                 <span aria-hidden="true" className="text-amber-200/35">·</span>
                 <button
                   type="button"
-                  onClick={replayCelebration}
+                  onClick={() =>
+                    window.dispatchEvent(new CustomEvent("foundarly:launch-salvo", { detail: { intensity: "finale" } }))
+                  }
                   className="text-xs font-medium text-amber-200/90 hover:text-amber-100 underline underline-offset-4 decoration-amber-300/40 hover:decoration-amber-200 transition-colors cursor-pointer"
                 >
-                  Replay 2027 3D Fireworks
+                  Launch Sky Salvo
+                </button>
+                <span aria-hidden="true" className="text-amber-200/35">·</span>
+                <button
+                  type="button"
+                  onClick={replayCelebration}
+                  className="text-xs font-medium text-slate-200/90 hover:text-amber-100 underline underline-offset-4 decoration-slate-300/40 hover:decoration-amber-200 transition-colors cursor-pointer"
+                >
+                  Replay Opening Celebration
                 </button>
               </>
             )}
@@ -598,7 +632,7 @@ export default function ConsultantsPage() {
       </section>
 
       {/* ── Filter + Grid ── */}
-      <section className={`py-12 relative ${isNewYearActive ? "bg-[#040713]" : "bg-background"}`}>
+      <section className={`py-12 relative ${isNewYearActive ? "ny-section-surface" : "bg-background"}`}>
         {isNewYearActive && (
           <div
             aria-hidden="true"

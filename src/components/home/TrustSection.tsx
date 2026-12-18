@@ -15,7 +15,7 @@ export default function TrustSection() {
   return (
     <section
       className={`py-20 relative overflow-hidden ${
-        isNewYearActive ? "bg-[#040713]" : "bg-background"
+        isNewYearActive ? "ny-section-surface" : "bg-background"
       }`}
     >
       {isNewYearActive && (
@@ -36,31 +36,48 @@ export default function TrustSection() {
 
       <div className="container mx-auto px-6 relative z-10">
         {isNewYearActive ? (
-          <motion.div
-            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 border border-amber-200/20 rounded-2xl overflow-hidden bg-gradient-to-b from-[#0A1124]/90 to-[#040713]/95 divide-y sm:divide-y-0 sm:divide-x divide-amber-200/15"
-            initial={{ opacity: 0, y: 20 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.6 }}
-          >
-            {badges.map((b, i) => (
-              <div
-                key={b.label}
-                className="p-6 flex items-start gap-4 transition-colors hover:bg-amber-200/[0.03]"
-              >
-                <div className="w-10 h-10 rounded-xl bg-amber-300/10 border border-amber-200/25 flex items-center justify-center shrink-0">
-                  <b.icon size={18} className="text-amber-200" />
+          <div>
+            <motion.div
+              className="text-center mb-10"
+              initial={{ opacity: 0, y: 16 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true }}
+              transition={{ duration: 0.5 }}
+            >
+              <p className="text-amber-200/90 text-xs font-semibold tracking-[0.2em] uppercase mb-2">
+                Foundarly Assurance
+              </p>
+              <h2 className="font-display text-2xl sm:text-3xl font-bold text-foreground">
+                Built For <span className="text-gradient-gold">High-Stakes</span> Decisions
+              </h2>
+            </motion.div>
+
+            <motion.div
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 ny-card-obsidian rounded-2xl overflow-hidden divide-y sm:divide-y-0 sm:divide-x divide-amber-200/15"
+              initial={{ opacity: 0, y: 20 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true }}
+              transition={{ duration: 0.6 }}
+            >
+              {badges.map((b, i) => (
+                <div
+                  key={b.label}
+                  className="p-6 flex items-start gap-4 transition-colors hover:bg-amber-200/[0.04]"
+                >
+                  <div className="w-10 h-10 rounded-xl bg-amber-300/10 border border-amber-200/25 flex items-center justify-center shrink-0">
+                    <b.icon size={18} className="text-amber-200" />
+                  </div>
+                  <div>
+                    <span className="block text-[10px] font-semibold tracking-[0.2em] uppercase text-amber-300/80 tabular-nums mb-1">
+                      0{i + 1}
+                    </span>
+                    <p className="text-sm font-semibold text-amber-50">{b.label}</p>
+                    <p className="text-xs text-slate-300/85 mt-1">{b.sub}</p>
+                  </div>
                 </div>
-                <div>
-                  <span className="block text-[10px] font-semibold tracking-[0.2em] uppercase text-slate-400 tabular-nums mb-1">
-                    0{i + 1}
-                  </span>
-                  <p className="text-sm font-semibold text-amber-50">{b.label}</p>
-                  <p className="text-xs text-slate-300/85 mt-1">{b.sub}</p>
-                </div>
-              </div>
-            ))}
-          </motion.div>
+              ))}
+            </motion.div>
+          </div>
         ) : (
           <motion.div
             className="flex flex-wrap justify-center gap-4 md:gap-6"

@@ -7,10 +7,12 @@ import {
   screenNormalizedToWorldTarget,
   createOpeningSalvoPlan,
   createFinaleSalvoPlan,
+  shouldTriggerPointerFirework,
+  computeCursorLaunchTrajectory,
 } from '../src/utils/fireworksEngine.js';
 
 describe('New Year 2027 3D Fireworks Engine', () => {
-  it('generates valid 3D burst vectors for all six explosion patterns', () => {
+  it('generates valid 3D burst vectors for all seven explosion patterns', () => {
     const patterns: FireworkPattern[] = [
       'chrysanthemum',
       'peony',
@@ -18,6 +20,7 @@ describe('New Year 2027 3D Fireworks Engine', () => {
       'ring',
       'double_ring',
       'starburst',
+      'palm',
     ];
 
     // Deterministic seeded PRNG for reproducible tests
@@ -49,10 +52,11 @@ describe('New Year 2027 3D Fireworks Engine', () => {
     }
   });
 
-  it('provides luxury champagne-gold, silver, and multi-hue palettes', () => {
-    assert.ok(FIREWORK_PALETTES.length >= 6);
+  it('provides luxury champagne-gold, silver, imperial-amber, and multi-hue palettes', () => {
+    assert.ok(FIREWORK_PALETTES.length >= 7);
     assert.equal(FIREWORK_PALETTES[0].name, 'champagne-gold');
     assert.equal(FIREWORK_PALETTES[1].name, 'platinum-silver');
+    assert.ok(FIREWORK_PALETTES.some((p) => p.name === 'imperial-amber'));
   });
 
   it('maps normalized screen click/tap coordinates to bounded 3D sky targets', () => {
@@ -62,22 +66,70 @@ describe('New Year 2027 3D Fireworks Engine', () => {
 
     const topRight = screenNormalizedToWorldTarget(1.5, 1.5);
     assert.ok(topRight.x > 18 && topRight.x <= 22);
-    assert.ok(topRight.y > 10 && topRight.y <= 13.5);
+    assert.ok(topRight.y > 11 && topRight.y <= 13.5);
 
     const bottomLeft = screenNormalizedToWorldTarget(-1.5, -1.5);
     assert.ok(bottomLeft.x < -18 && bottomLeft.x >= -22);
-    assert.ok(bottomLeft.y < -5 && bottomLeft.y >= -8);
+    assert.ok(bottomLeft.y < -8 && bottomLeft.y >= -10);
   });
 
-  it('choreographs staggered opening salvo and multi-shell finale across the sky', () => {
+  it('throttles pointer-move and touch-drag launches by cooldown and distance while computing launch trajectories', () => {
+    assert.equal(
+      shouldTriggerPointerFirework({
+        nowMs: 1000,
+        lastTriggerMs: 950,
+        x: 140,
+        y: 140,
+        lastX: 100,
+        lastY: 100,
+        minIntervalMs: 110,
+        minDistancePx: 34,
+      }),
+      false
+    );
+    assert.equal(
+      shouldTriggerPointerFirework({
+        nowMs: 1200,
+        lastTriggerMs: 1000,
+        x: 110,
+        y: 105,
+        lastX: 100,
+        lastY: 100,
+        minIntervalMs: 110,
+        minDistancePx: 34,
+      }),
+      false
+    );
+    assert.equal(
+      shouldTriggerPointerFirework({
+        nowMs: 1200,
+        lastTriggerMs: 1000,
+        x: 145,
+        y: 110,
+        lastX: 100,
+        lastY: 100,
+        minIntervalMs: 110,
+        minDistancePx: 34,
+      }),
+      true
+    );
+
+    const trajectory = computeCursorLaunchTrajectory(0.5, 0.4, 24, 14, 1.5, -2, 0.3);
+    assert.equal(trajectory.targetX, 12);
+    assert.ok(Math.abs(trajectory.targetY - 7.1) < 0.01);
+    assert.ok(trajectory.launchY < trajectory.targetY);
+    assert.ok(Math.abs(trajectory.launchX - 12.3) < 0.01);
+  });
+
+  it('choreographs staggered opening salvo and 8-shell finale across the sky', () => {
     const opening = createOpeningSalvoPlan();
-    assert.ok(opening.length >= 5);
+    assert.ok(opening.length >= 6);
     for (let i = 1; i < opening.length; i++) {
       assert.ok(opening[i].delaySec > opening[i - 1].delaySec);
     }
 
     const finale = createFinaleSalvoPlan(2.2);
-    assert.ok(finale.length >= 6);
+    assert.ok(finale.length >= 8);
     // Finale spans both left and right sides plus central hero shell
     const hasLeft = finale.some((s) => s.targetX < -8);
     const hasRight = finale.some((s) => s.targetX > 8);

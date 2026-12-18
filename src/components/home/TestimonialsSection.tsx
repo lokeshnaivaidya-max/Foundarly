@@ -42,10 +42,12 @@ function TestimonialCard({
   t,
   index,
   isNewYearActive,
+  featured = false,
 }: {
   t: any;
   index: number;
   isNewYearActive: boolean;
+  featured?: boolean;
 }) {
   const ref = useRef(null);
   const inView = useInView(ref, { once: true, margin: "-60px" });
@@ -57,12 +59,19 @@ function TestimonialCard({
       animate={inView ? { opacity: 1, y: 0 } : {}}
       transition={{ duration: 0.5, delay: index * 0.1 }}
       whileHover={{ y: -6, transition: { duration: 0.25 } }}
-      className={`relative bg-gradient-card border rounded-2xl p-6 flex flex-col gap-4 group overflow-hidden ${
+      className={`relative border rounded-2xl p-6 sm:p-7 flex flex-col gap-4 group overflow-hidden ${
         isNewYearActive
-          ? "border-amber-200/20 shadow-[0_20px_50px_-24px_rgba(230,194,122,0.18)]"
-          : "border-border"
-      }`}
+          ? "ny-card-obsidian border-amber-200/20 shadow-[0_20px_50px_-24px_rgba(230,194,122,0.2)]"
+          : "bg-gradient-card border-border"
+      } ${featured ? "lg:col-span-2" : ""}`}
     >
+      {featured && isNewYearActive && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[1.5px] bg-gradient-to-r from-transparent via-amber-300/75 to-transparent"
+        />
+      )}
+
       {/* Glow on hover */}
       <div
         className="absolute inset-0 rounded-2xl opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none"
@@ -72,14 +81,16 @@ function TestimonialCard({
       {/* Quote icon */}
       <Quote
         className={`h-7 w-7 shrink-0 ${
-          isNewYearActive ? "text-amber-300/35" : "text-primary/20"
+          isNewYearActive ? "text-amber-300/45" : "text-primary/20"
         }`}
       />
 
       {/* Review text */}
       <p
-        className={`text-sm leading-relaxed flex-1 italic ${
-          isNewYearActive ? "text-slate-200" : "text-foreground/80"
+        className={`leading-relaxed flex-1 italic ${
+          featured && isNewYearActive ? "text-base sm:text-lg" : "text-sm"
+        } ${
+          isNewYearActive ? "text-slate-100" : "text-foreground/80"
         }`}
       >
         "{t.review}"
@@ -100,7 +111,7 @@ function TestimonialCard({
         <div
           className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
             isNewYearActive
-              ? "bg-amber-300/15 border border-amber-200/30"
+              ? "bg-amber-300/15 border border-amber-200/35"
               : "bg-primary/10"
           }`}
         >
@@ -153,7 +164,7 @@ export default function TestimonialsSection() {
   return (
     <section
       className={`py-24 relative overflow-hidden ${
-        isNewYearActive ? "bg-gradient-dark" : "bg-background"
+        isNewYearActive ? "ny-section-surface" : "bg-background"
       }`}
     >
       {isNewYearActive && (
@@ -185,9 +196,9 @@ export default function TestimonialsSection() {
               isNewYearActive ? "text-amber-200/90" : "text-primary"
             }`}
           >
-            {isNewYearActive ? "Founder Endorsements" : "Testimonials"}
+            {isNewYearActive ? "Founder Chronicles · 2027" : "Testimonials"}
           </p>
-          <h2 className="font-display text-3xl md:text-4xl font-bold">
+          <h2 className="font-display text-3xl md:text-4xl font-bold text-foreground">
             What Our <span className="text-gradient-gold">Clients Say</span>
           </h2>
           <p
@@ -202,7 +213,13 @@ export default function TestimonialsSection() {
         {/* Card grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 max-w-6xl mx-auto">
           {rawTestimonials.map((t: any, i: number) => (
-            <TestimonialCard key={t.id} t={t} index={i} isNewYearActive={isNewYearActive} />
+            <TestimonialCard
+              key={t.id}
+              t={t}
+              index={i}
+              isNewYearActive={isNewYearActive}
+              featured={isNewYearActive && i === 0 && rawTestimonials.length > 2}
+            />
           ))}
         </div>
       </div>

@@ -24,7 +24,7 @@ export default function ConsultantsSection() {
 
   if (isLoading) {
     return (
-      <section className={`py-24 ${isNewYearActive ? "bg-[#040713]" : "bg-background"}`}>
+      <section className={`py-24 ${isNewYearActive ? "ny-section-surface" : "bg-background"}`}>
         <div className="container mx-auto px-6">
           <div className="text-center mb-16">
             <div className="h-3 bg-muted rounded-full w-24 mx-auto mb-3" />
@@ -39,7 +39,7 @@ export default function ConsultantsSection() {
   return (
     <section
       className={`py-24 relative overflow-hidden ${
-        isNewYearActive ? "bg-[#040713]" : "bg-background"
+        isNewYearActive ? "ny-section-surface" : "bg-background"
       }`}
     >
       {isNewYearActive && (
@@ -60,28 +60,45 @@ export default function ConsultantsSection() {
 
       <div className="container mx-auto px-6 relative z-10">
         <motion.div
-          className="text-center mb-16"
+          className={
+            isNewYearActive
+              ? "flex flex-col md:flex-row md:items-end md:justify-between gap-6 mb-14"
+              : "text-center mb-16"
+          }
           initial={{ opacity: 0, y: 30 }}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true }}
           transition={{ duration: 0.7 }}
         >
-          <p className={`text-sm font-semibold tracking-[0.18em] uppercase mb-3 ${
-            isNewYearActive ? "text-amber-200/90" : "text-primary"
-          }`}>
-            {isNewYearActive ? "2027 Featured Council" : "Featured"}
-          </p>
-          <h2 className="font-display text-3xl md:text-4xl font-bold">
-            Meet Our <span className="text-gradient-gold">Experts</span>
-          </h2>
+          <div>
+            <p className={`text-sm font-semibold tracking-[0.18em] uppercase mb-3 ${
+              isNewYearActive ? "text-amber-200/90" : "text-primary"
+            }`}>
+              {isNewYearActive ? "2027 Advisory Council" : "Featured"}
+            </p>
+            <h2 className="font-display text-3xl md:text-4xl font-bold text-foreground">
+              Meet Our <span className="text-gradient-gold">Experts</span>
+            </h2>
+          </div>
+
+          {isNewYearActive && (
+            <Link
+              to="/"
+              className="text-xs sm:text-sm font-semibold text-amber-200 hover:text-amber-100 inline-flex items-center gap-1.5 underline underline-offset-4 decoration-amber-300/40 hover:decoration-amber-200 transition-colors self-start md:self-auto"
+            >
+              Browse All 29 Sectors <span aria-hidden="true">→</span>
+            </Link>
+          )}
         </motion.div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
           {consultants?.slice(0, 4).map((c, i) => (
             <motion.div
               key={c.id}
-              className={`group bg-gradient-card border rounded-2xl p-6 flex flex-col justify-between text-left relative overflow-hidden ${
-                isNewYearActive ? "border-amber-200/20" : "border-border"
+              className={`group border rounded-2xl p-6 flex flex-col justify-between text-left relative overflow-hidden ${
+                isNewYearActive
+                  ? "ny-card-obsidian border-amber-200/20"
+                  : "bg-gradient-card border-border"
               }`}
               initial={{ opacity: 0, y: 40 }}
               whileInView={{ opacity: 1, y: 0 }}
@@ -89,6 +106,12 @@ export default function ConsultantsSection() {
               transition={{ duration: 0.6, delay: i * 0.1 }}
               whileHover={{ y: -8, boxShadow: "0 24px 48px -12px hsl(45 100% 50% / 0.22)" }}
             >
+              {isNewYearActive && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 top-0 h-[1.5px] bg-gradient-to-r from-transparent via-amber-300/75 to-transparent"
+                />
+              )}
               {/* Hover glow */}
               <div className="absolute inset-0 bg-gradient-to-b from-primary/0 to-primary/5 opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none rounded-2xl" />
 
@@ -97,8 +120,10 @@ export default function ConsultantsSection() {
                   <img
                     src={c.image_url || (c.gender === 'female' ? '/female-default.jpg' : '/male-default.png')}
                     alt={c.name}
-                    className={`w-12 h-12 rounded-xl object-cover shrink-0 shadow-sm ${
-                      isNewYearActive ? "border border-amber-200/35" : "border border-border/80"
+                    className={`rounded-xl object-cover shrink-0 shadow-sm ${
+                      isNewYearActive
+                        ? "w-14 h-14 border border-amber-200/40 ring-1 ring-amber-200/15"
+                        : "w-12 h-12 border border-border/80"
                     }`}
                     onError={(e) => {
                       const target = e.currentTarget as HTMLImageElement;
@@ -115,8 +140,12 @@ export default function ConsultantsSection() {
                       }`}>
                         {c.name}
                       </h3>
-                      <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-primary/10 border border-primary/25 text-primary text-[9px] font-semibold shrink-0">
-                        <BadgeCheck className="h-3 w-3 text-primary" />
+                      <div className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[9px] font-semibold shrink-0 ${
+                        isNewYearActive
+                          ? "bg-amber-300/15 border-amber-200/35 text-amber-200"
+                          : "bg-primary/10 border-primary/25 text-primary"
+                      }`}>
+                        <BadgeCheck className={`h-3 w-3 ${isNewYearActive ? "text-amber-300" : "text-primary"}`} />
                         <span>Verified</span>
                       </div>
                     </div>
@@ -129,7 +158,7 @@ export default function ConsultantsSection() {
                 </div>
 
                 {isNewYearActive ? (
-                  <p className="my-2 text-xs font-medium tracking-wide text-amber-200/90">
+                  <p className="my-2.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-amber-200/90">
                     {getPrimaryConsultantIndustry(c)}
                   </p>
                 ) : (
@@ -139,12 +168,12 @@ export default function ConsultantsSection() {
                 )}
               </div>
 
-              <div className="mt-4 pt-3 border-t border-border/60">
-                <p className="font-sans text-lg font-bold text-foreground tabular-nums">
+              <div className={`mt-4 pt-3 border-t ${isNewYearActive ? "border-amber-200/15" : "border-border/60"}`}>
+                <p className={`font-sans text-lg font-bold tabular-nums ${isNewYearActive ? "text-amber-50" : "text-foreground"}`}>
                   {formatPrice(c.pricing_60)}
-                  <span className="text-sm text-zinc-700 dark:text-zinc-300 font-normal"> / session</span>
+                  <span className={`text-sm font-normal ${isNewYearActive ? "text-slate-300" : "text-zinc-700 dark:text-zinc-300"}`}> / session</span>
                 </p>
-                <p className="text-[10px] text-zinc-700 dark:text-zinc-300">*Prices may vary — rates can go up or down</p>
+                <p className={`text-[10px] ${isNewYearActive ? "text-slate-400" : "text-zinc-700 dark:text-zinc-300"}`}>*Prices may vary — rates can go up or down</p>
 
                 {isClientRole && (
                   <Link to={`/booking?consultant=${c.id}`} className="mt-3 block w-full relative z-10">

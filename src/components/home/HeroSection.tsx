@@ -6,6 +6,8 @@ import { Shield, BadgeCheck, Video } from "lucide-react";
 import Lottie from "lottie-react";
 import { useAuth } from "@/contexts/AuthContext";
 import TextMorph from "@/components/kokonutui/text-morph";
+import { useNewYearTheme } from "@/contexts/NewYearThemeContext";
+import NewYearEffects from "@/components/NewYearEffects";
 
 function Particle({ x, y, size, delay, dur }: { x: string; y: string; size: number; delay: number; dur: number }) {
   return (
@@ -49,6 +51,7 @@ function HeroSection() {
   const { profile, isAdmin, isConsultant } = useAuth();
   const isAdminRole = Boolean(isAdmin);
   const isConsultantRole = !isAdminRole && Boolean(isConsultant);
+  const { isNewYearActive } = useNewYearTheme();
 
   const handleMouseMove = (e: React.MouseEvent) => {
     const rect = containerRef.current?.getBoundingClientRect();
@@ -91,6 +94,9 @@ function HeroSection() {
         <circle cx="70" cy="70" r="42" fill="none" stroke="hsl(45,100%,50%)" strokeWidth="0.5" strokeDasharray="4 8" />
       </motion.svg>
 
+      {/* Subtle New Year 2027 Champagne-Gold Fireworks & Particles */}
+      {isNewYearActive && <NewYearEffects />}
+
       {/* Particles */}
       {PARTICLES.map((p, i) => (
         <Particle key={i} {...p} />
@@ -102,29 +108,51 @@ function HeroSection() {
 
           {/* LEFT — Text content */}
           <div className="w-full lg:w-1/2 flex flex-col items-center lg:items-start text-center lg:text-left">
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.6, delay: 0.2 }}
-              className="text-primary font-sans text-xs sm:text-sm font-semibold tracking-[0.18em] uppercase mb-5 flex items-center justify-center lg:justify-start gap-2 flex-wrap"
-            >
-              <span className="h-2 w-2 rounded-full bg-primary animate-pulse" />
-              <span>PREMIUM 1-ON-1</span>
-              <TextMorph
-                words={["CONSULTING", "ADVISORY", "STRATEGY", "TRANSFORMATION"]}
-                className="text-primary font-bold border-b-2 border-primary/40 pb-0.5"
-                interval={2400}
-              />
-            </motion.div>
+            {isNewYearActive ? (
+              <motion.div
+                initial={{ opacity: 0, y: 18 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.6, delay: 0.15 }}
+                className="text-amber-300/95 font-sans text-xs sm:text-sm font-medium tracking-[0.2em] uppercase mb-5 flex items-center justify-center lg:justify-start gap-2.5 flex-wrap"
+              >
+                <span>New Year 2027</span>
+                <span aria-hidden="true" className="text-amber-400/60">·</span>
+                <span className="text-amber-100/80">Foundarly Advisory</span>
+              </motion.div>
+            ) : (
+              <motion.div
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.6, delay: 0.2 }}
+                className="text-primary font-sans text-xs sm:text-sm font-semibold tracking-[0.18em] uppercase mb-5 flex items-center justify-center lg:justify-start gap-2 flex-wrap"
+              >
+                <span className="h-2 w-2 rounded-full bg-primary animate-pulse" />
+                <span>PREMIUM 1-ON-1</span>
+                <TextMorph
+                  words={["CONSULTING", "ADVISORY", "STRATEGY", "TRANSFORMATION"]}
+                  className="text-primary font-bold border-b-2 border-primary/40 pb-0.5"
+                  interval={2400}
+                />
+              </motion.div>
+            )}
 
             <motion.h1
               initial={{ opacity: 0, y: 30 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.8, delay: 0.4 }}
-              className="font-display text-4xl sm:text-5xl md:text-6xl font-bold leading-tight"
+              className="font-display text-4xl sm:text-5xl md:text-6xl font-bold leading-tight text-balance"
             >
-              Strategic Conversations That{" "}
-              <span className="text-gradient-gold">Move You Forward.</span>
+              {isNewYearActive ? (
+                <>
+                  Welcome to{" "}
+                  <span className="text-gradient-gold tabular-nums">2027</span>
+                </>
+              ) : (
+                <>
+                  Strategic Conversations That{" "}
+                  <span className="text-gradient-gold">Move You Forward.</span>
+                </>
+              )}
             </motion.h1>
 
             <motion.p
@@ -133,8 +161,9 @@ function HeroSection() {
               transition={{ duration: 0.7, delay: 0.7 }}
               className="mt-5 text-base md:text-lg text-muted-foreground max-w-lg leading-relaxed"
             >
-              Private 1-on-1 video consultations with industry experts in career growth,
-              business strategy, and personal transformation.
+              {isNewYearActive
+                ? "A new year of possibilities, growth and meaningful connections. Private 1-on-1 consultations with verified leaders in strategy and career transformation."
+                : "Private 1-on-1 video consultations with industry experts in career growth, business strategy, and personal transformation."}
             </motion.p>
 
             <motion.div

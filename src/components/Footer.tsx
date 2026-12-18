@@ -1,14 +1,22 @@
 import { Link } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { Youtube, Instagram, PlayCircle } from "lucide-react";
+import { useNewYearTheme } from "@/contexts/NewYearThemeContext";
 
 export default function Footer() {
   const { profile, isAdmin } = useAuth();
+  const { isNewYearActive } = useNewYearTheme();
   const isAdminRole = Boolean(isAdmin);
   const isConsultantRole = !isAdminRole && (profile?.role === "consultant" || profile?.is_consultant);
 
   return (
-    <footer className="border-t border-border/80 bg-background/95 backdrop-blur-lg">
+    <footer
+      className={`border-t backdrop-blur-lg transition-colors duration-300 ${
+        isNewYearActive
+          ? "border-amber-300/20 bg-[#0b0f1a]/95"
+          : "border-border/80 bg-background/95"
+      }`}
+    >
       <div className="max-w-7xl mx-auto px-6 py-16">
         <div className="grid grid-cols-1 md:grid-cols-5 gap-10">
           {/* Brand Info & Video CTA */}

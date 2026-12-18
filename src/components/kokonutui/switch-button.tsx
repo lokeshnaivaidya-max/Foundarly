@@ -228,6 +228,10 @@ export function SwitchButton({
     const button = e.currentTarget;
 
     const apply = () => {
+      if (root.dataset.newyearActive === "true") {
+        handleThemeChange?.(next);
+        return;
+      }
       const parts = [
         ...(iconRef.current?.querySelectorAll("[data-part]") ?? []),
         ...(labelRef.current?.querySelectorAll("[data-part]") ?? []),

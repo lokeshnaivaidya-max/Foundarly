@@ -67,6 +67,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
+import { useNewYearTheme } from "@/contexts/NewYearThemeContext";
+import NewYearEffects from "@/components/NewYearEffects";
 
 const CATEGORY_FALLBACK_ICONS: Record<string, LucideIcon> = {
   "Lodging / Hotel": Hotel,
@@ -297,6 +299,7 @@ export default function ConsultantsPage() {
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [searchQuery, setSearchQuery] = useState("");
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const { isNewYearActive } = useNewYearTheme();
   const containerRef = useRef<HTMLDivElement>(null);
   const mouseX = useMotionValue(0);
   const mouseY = useMotionValue(0);
@@ -403,40 +406,71 @@ export default function ConsultantsPage() {
             transition={{ duration: 5 + i, repeat: Infinity, ease: "easeInOut" }}
           />
         ))}
+        {isNewYearActive && <NewYearEffects />}
         {PARTICLES.map((p, i) => (
           <Particle key={i} {...p} />
         ))}
 
         <div className="container mx-auto px-6 text-center relative z-10 max-w-4xl">
-          <motion.div
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-primary/35 bg-primary/15 mb-7"
-            initial={{ opacity: 0, y: -20, scale: 0.9 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={{ duration: 0.5 }}
-          >
-            <Zap className="h-3.5 w-3.5 text-amber-800 dark:text-amber-300" />
-            <span className="text-amber-900 dark:text-amber-300 text-xs font-semibold tracking-[0.15em] uppercase">
-              Industry Specialists
-            </span>
-          </motion.div>
+          {isNewYearActive ? (
+            <motion.div
+              className="inline-flex items-center gap-2.5 text-amber-200/95 text-xs sm:text-sm font-medium tracking-[0.2em] uppercase mb-6"
+              initial={{ opacity: 0, y: -14 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.5 }}
+            >
+              <span>New Year 2027</span>
+              <span aria-hidden="true" className="text-amber-400/60">·</span>
+              <span className="text-amber-100/80">Verified Advisory</span>
+            </motion.div>
+          ) : (
+            <motion.div
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-primary/35 bg-primary/15 mb-7"
+              initial={{ opacity: 0, y: -20, scale: 0.9 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={{ duration: 0.5 }}
+            >
+              <Zap className="h-3.5 w-3.5 text-amber-800 dark:text-amber-300" />
+              <span className="text-amber-900 dark:text-amber-300 text-xs font-semibold tracking-[0.15em] uppercase">
+                Industry Specialists
+              </span>
+            </motion.div>
+          )}
 
           <motion.div style={{ rotateX, rotateY, transformStyle: "preserve-3d" }}>
             <motion.h1
-              className="font-display text-4xl sm:text-5xl md:text-6xl font-bold leading-tight text-foreground"
+              className="font-display text-4xl sm:text-5xl md:text-6xl font-bold leading-tight text-foreground text-balance"
               initial={{ opacity: 0, y: 30 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.8, delay: 0.2, ease: [0.34, 1.56, 0.64, 1] }}
             >
-              Explore Verified{" "}
-              <span className="relative inline-block">
-                <span className="text-gradient-gold">Consultants</span>
-                <motion.div
-                  className="absolute -bottom-2 left-0 h-[3px] rounded-full bg-gradient-to-r from-primary to-amber-400"
-                  initial={{ scaleX: 0, originX: 0 }}
-                  animate={{ scaleX: 1 }}
-                  transition={{ duration: 0.8, delay: 0.9 }}
-                />
-              </span>
+              {isNewYearActive ? (
+                <>
+                  Welcome to{" "}
+                  <span className="relative inline-block">
+                    <span className="text-gradient-gold tabular-nums">2027</span>
+                    <motion.div
+                      className="absolute -bottom-2 left-0 w-full h-[3px] rounded-full bg-gradient-to-r from-amber-200 via-amber-400 to-amber-600"
+                      initial={{ scaleX: 0, originX: 0 }}
+                      animate={{ scaleX: 1 }}
+                      transition={{ duration: 0.8, delay: 0.7 }}
+                    />
+                  </span>
+                </>
+              ) : (
+                <>
+                  Explore Verified{" "}
+                  <span className="relative inline-block">
+                    <span className="text-gradient-gold">Consultants</span>
+                    <motion.div
+                      className="absolute -bottom-2 left-0 h-[3px] rounded-full bg-gradient-to-r from-primary to-amber-400"
+                      initial={{ scaleX: 0, originX: 0 }}
+                      animate={{ scaleX: 1 }}
+                      transition={{ duration: 0.8, delay: 0.9 }}
+                    />
+                  </span>
+                </>
+              )}
             </motion.h1>
           </motion.div>
 
@@ -446,7 +480,9 @@ export default function ConsultantsPage() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.6, delay: 0.5 }}
           >
-            Direct 1-on-1 access to vetted leaders across 29 business sectors.
+            {isNewYearActive
+              ? "A new year of possibilities, growth and meaningful connections. Connect with vetted leaders across 29 business sectors."
+              : "Direct 1-on-1 access to vetted leaders across 29 business sectors."}
           </motion.p>
 
           {/* Search Box */}

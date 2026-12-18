@@ -9,8 +9,11 @@ import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { getMeetingRedirect, clearMeetingRedirect } from "@/utils/meetingRedirect";
 import { CurrencyProvider } from "@/contexts/CurrencyContext";
 import { ThemeProvider } from "@/contexts/ThemeContext";
+import { NewYearThemeProvider } from "@/contexts/NewYearThemeContext";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import AIChatWidget from "@/components/AIChatWidget";
+import WhatsAppFloatingButton from "@/components/WhatsAppFloatingButton";
+import NewYearDevPreviewControl from "@/components/NewYearDevPreviewControl";
 import { CookieConsent } from "@/components/CookieConsent";
 import { PaymentRealtimeListener } from "@/components/PaymentRealtimeListener";
 import ErrorBoundary from "@/components/ErrorBoundary";
@@ -147,13 +150,16 @@ const App = () => (
                 <Toaster />
                 <Sonner />
                 <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-                  <CanonicalDomainEnforcer />
-                  <MeetingRedirectHandler />
-                  <RolePreviewProvider>
-                    <RolePreviewBanner />
-                    <PaymentRealtimeListener />
-                    <AIChatWidget />
-                    <CookieConsent />
+                  <NewYearThemeProvider>
+                    <CanonicalDomainEnforcer />
+                    <MeetingRedirectHandler />
+                    <RolePreviewProvider>
+                      <RolePreviewBanner />
+                      <PaymentRealtimeListener />
+                      <WhatsAppFloatingButton />
+                      <AIChatWidget />
+                      <NewYearDevPreviewControl />
+                      <CookieConsent />
                     <Suspense fallback={<PageLoader text="Loading..." />}>
                       <Routes>
                         <Route path="/" element={<Consultants />} />
@@ -246,6 +252,7 @@ const App = () => (
                       </Routes>
                     </Suspense>
                   </RolePreviewProvider>
+                  </NewYearThemeProvider>
                 </BrowserRouter>
               </TooltipProvider>
             </CurrencyProvider>

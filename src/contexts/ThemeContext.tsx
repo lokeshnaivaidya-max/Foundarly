@@ -10,6 +10,8 @@ interface ThemeContextType {
   setTheme: (theme: Theme) => void;
   /** Admin-only: sets the global fallback theme for the platform */
   setGlobalTheme?: (theme: Theme) => Promise<void>;
+  /** Re-applies the current user theme to the DOM (used when temporary themes deactivate) */
+  reapplyTheme: () => void;
   loading: boolean;
 }
 
@@ -98,11 +100,15 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const applyTheme = (theme: Theme) => {
+  const applyTheme = (targetTheme: Theme, force: boolean = false) => {
     const root = document.documentElement;
-    root.classList.toggle('dark', theme === 'dark');
+    if (!force && root.dataset.newyearActive === 'true') {
+      return;
+    }
+    root.classList.toggle('dark', targetTheme === 'dark');
+    root.style.colorScheme = targetTheme;
 
-    if (theme === 'dark') {
+    if (targetTheme === 'dark') {
       // Dark theme with gold accents
       root.style.setProperty('--background', '240 6% 7%');
       root.style.setProperty('--foreground', '40 20% 92%');
@@ -121,6 +127,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       root.style.setProperty('--border', '240 4% 18%');
       root.style.setProperty('--input', '240 4% 18%');
       root.style.setProperty('--ring', '45 100% 58%');
+      root.style.setProperty('--gold-glow', '45 100% 50%');
+      root.style.setProperty('--gold-muted', '45 60% 40%');
       root.style.setProperty('--surface-elevated', '240 5% 12%');
 
       // Sidebar colors for dark theme
@@ -151,6 +159,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       root.style.setProperty('--border', '45 30% 85%');
       root.style.setProperty('--input', '45 30% 85%');
       root.style.setProperty('--ring', '45 100% 50%');
+      root.style.setProperty('--gold-glow', '45 100% 50%');
+      root.style.setProperty('--gold-muted', '45 60% 40%');
       root.style.setProperty('--surface-elevated', '48 100% 96%');
 
       // Sidebar colors for light theme
@@ -165,8 +175,12 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const reapplyTheme = () => {
+    applyTheme(theme, true);
+  };
+
   return (
-    <ThemeContext.Provider value={{ theme, setTheme, setGlobalTheme, loading }}>
+    <ThemeContext.Provider value={{ theme, setTheme, setGlobalTheme, reapplyTheme, loading }}>
       {children}
     </ThemeContext.Provider>
   );

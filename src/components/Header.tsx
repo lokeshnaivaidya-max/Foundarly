@@ -32,6 +32,7 @@ import { settingsService } from "@/services/settings";
 import { cn } from "@/lib/utils";
 import ProfileDropdown from "@/components/kokonutui/profile-dropdown";
 import SwitchButton from "@/components/kokonutui/switch-button";
+import { useNewYearTheme } from "@/contexts/NewYearThemeContext";
 
 const navLinks = [
   { label: "Home", path: "/home" },
@@ -51,6 +52,7 @@ export default function Header() {
   const location = useLocation();
   const navigate = useNavigate();
   const { user, profile, isAdmin, isSuperAdmin, isDeveloperAdmin, isConsultant, isClient, signOut, loading: authLoading, isRoleResolving } = useAuth();
+  const { isNewYearActive } = useNewYearTheme();
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 15);
@@ -136,9 +138,13 @@ export default function Header() {
     <header
       className={cn(
         "sticky top-0 left-0 right-0 z-50 transition-all duration-300 border-b w-full",
-        scrolled
-          ? "bg-background/85 backdrop-blur-xl border-border/60 shadow-lg shadow-black/5 py-2"
-          : "bg-background/60 backdrop-blur-md border-border/30 py-2.5 sm:py-3"
+        isNewYearActive
+          ? scrolled
+            ? "bg-[#0b0f1a]/90 backdrop-blur-xl border-amber-300/25 shadow-lg shadow-amber-500/5 py-2"
+            : "bg-[#0b0f1a]/75 backdrop-blur-md border-amber-300/15 py-2.5 sm:py-3"
+          : scrolled
+            ? "bg-background/85 backdrop-blur-xl border-border/60 shadow-lg shadow-black/5 py-2"
+            : "bg-background/60 backdrop-blur-md border-border/30 py-2.5 sm:py-3"
       )}
     >
       <div className="w-full max-w-7xl xl:max-w-[1440px] 2xl:max-w-[1600px] mx-auto px-3 sm:px-4 md:px-6 flex items-center justify-between gap-2 lg:gap-3 xl:gap-4 min-w-0">

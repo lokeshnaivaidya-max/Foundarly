@@ -100,11 +100,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const applyTheme = (targetTheme: Theme, force: boolean = false) => {
+  const applyTheme = (targetTheme: Theme, _force: boolean = false) => {
     const root = document.documentElement;
-    if (!force && root.dataset.newyearActive === 'true') {
-      return;
-    }
     root.classList.toggle('dark', targetTheme === 'dark');
     root.style.colorScheme = targetTheme;
 

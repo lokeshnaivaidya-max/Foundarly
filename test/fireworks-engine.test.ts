@@ -1,18 +1,19 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  CORE_FIREWORK_PATTERNS,
   FIREWORK_PALETTES,
   FireworkPattern,
+  computeTrailTail,
+  createFinaleSalvoPlan,
+  createInteractionThrottler,
+  createOpeningSalvoPlan,
   generateBurstVectors,
   screenNormalizedToWorldTarget,
-  createOpeningSalvoPlan,
-  createFinaleSalvoPlan,
-  shouldTriggerPointerFirework,
-  computeCursorLaunchTrajectory,
 } from '../src/utils/fireworksEngine.js';
 
 describe('New Year 2027 3D Fireworks Engine', () => {
-  it('generates valid 3D burst vectors for all seven explosion patterns', () => {
+  it('generates valid 3D burst vectors for all nine explosion patterns', () => {
     const patterns: FireworkPattern[] = [
       'chrysanthemum',
       'peony',
@@ -21,9 +22,11 @@ describe('New Year 2027 3D Fireworks Engine', () => {
       'double_ring',
       'starburst',
       'palm',
+      'brocade',
+      'heart',
     ];
+    assert.deepEqual(CORE_FIREWORK_PATTERNS, patterns);
 
-    // Deterministic seeded PRNG for reproducible tests
     let seed = 42;
     const nextRand = () => {
       seed = (seed * 1664525 + 1013904223) % 4294967296;
@@ -41,7 +44,7 @@ describe('New Year 2027 3D Fireworks Engine', () => {
       for (const v of vectors) {
         assert.ok(Number.isFinite(v.vx) && Number.isFinite(v.vy) && Number.isFinite(v.vz));
         const mag = Math.hypot(v.vx, v.vy, v.vz);
-        assert.ok(mag > 0.1 && mag < 2.0, `Pattern ${pattern} magnitude ${mag} out of range`);
+        assert.ok(mag > 0.1 && mag < 2.2, `Pattern ${pattern} magnitude ${mag} out of range`);
         maxZ = Math.max(maxZ, v.vz);
         minZ = Math.min(minZ, v.vz);
         if (v.useSecondary) secondaryCount += 1;
@@ -52,11 +55,34 @@ describe('New Year 2027 3D Fireworks Engine', () => {
     }
   });
 
-  it('provides luxury champagne-gold, silver, imperial-amber, and multi-hue palettes', () => {
-    assert.ok(FIREWORK_PALETTES.length >= 7);
+  it('throttles continuous mousemove and touch drag events sensibly while allowing immediate clicks', () => {
+    const throttler = createInteractionThrottler({
+      minIntervalMs: 120,
+      minDistancePx: 30,
+    });
+
+    assert.equal(throttler.shouldTriggerMove(100, 100, 1000), true, 'First move launches immediately');
+    assert.equal(throttler.shouldTriggerMove(150, 150, 1050), false, 'Rapid move inside interval is throttled');
+    assert.equal(throttler.shouldTriggerMove(105, 102, 1140), false, 'Tiny jitter under min distance is throttled');
+    assert.equal(throttler.shouldTriggerMove(160, 120, 1140), true, 'Move past interval & distance launches');
+
+    // Explicit click resets cooldown window
+    throttler.recordExplicitBurst(300, 300, 1200);
+    assert.equal(throttler.shouldTriggerMove(360, 360, 1260), false, 'Move right after click respects cooldown');
+    assert.equal(throttler.shouldTriggerMove(360, 360, 1340), true, 'Move resumes after cooldown');
+  });
+
+  it('computes velocity-aligned comet streak trail segments accurately', () => {
+    const tail = computeTrailTail(10, 20, -2, 4, -6, 2, 0.1);
+    assert.equal(tail.tx, 9.6);
+    assert.equal(tail.ty, 20.6);
+    assert.equal(tail.tz, -2.2);
+  });
+
+  it('provides luxury champagne-gold, silver, and multi-hue palettes', () => {
+    assert.ok(FIREWORK_PALETTES.length >= 6);
     assert.equal(FIREWORK_PALETTES[0].name, 'champagne-gold');
     assert.equal(FIREWORK_PALETTES[1].name, 'platinum-silver');
-    assert.ok(FIREWORK_PALETTES.some((p) => p.name === 'imperial-amber'));
   });
 
   it('maps normalized screen click/tap coordinates to bounded 3D sky targets', () => {
@@ -66,71 +92,25 @@ describe('New Year 2027 3D Fireworks Engine', () => {
 
     const topRight = screenNormalizedToWorldTarget(1.5, 1.5);
     assert.ok(topRight.x > 18 && topRight.x <= 22);
-    assert.ok(topRight.y > 11 && topRight.y <= 13.5);
+    assert.ok(topRight.y > 10 && topRight.y <= 13.5);
 
     const bottomLeft = screenNormalizedToWorldTarget(-1.5, -1.5);
     assert.ok(bottomLeft.x < -18 && bottomLeft.x >= -22);
-    assert.ok(bottomLeft.y < -8 && bottomLeft.y >= -10);
+    assert.ok(bottomLeft.y < -5 && bottomLeft.y >= -8);
   });
 
-  it('throttles pointer-move and touch-drag launches by cooldown and distance while computing launch trajectories', () => {
-    assert.equal(
-      shouldTriggerPointerFirework({
-        nowMs: 1000,
-        lastTriggerMs: 950,
-        x: 140,
-        y: 140,
-        lastX: 100,
-        lastY: 100,
-        minIntervalMs: 110,
-        minDistancePx: 34,
-      }),
-      false
-    );
-    assert.equal(
-      shouldTriggerPointerFirework({
-        nowMs: 1200,
-        lastTriggerMs: 1000,
-        x: 110,
-        y: 105,
-        lastX: 100,
-        lastY: 100,
-        minIntervalMs: 110,
-        minDistancePx: 34,
-      }),
-      false
-    );
-    assert.equal(
-      shouldTriggerPointerFirework({
-        nowMs: 1200,
-        lastTriggerMs: 1000,
-        x: 145,
-        y: 110,
-        lastX: 100,
-        lastY: 100,
-        minIntervalMs: 110,
-        minDistancePx: 34,
-      }),
-      true
-    );
-
-    const trajectory = computeCursorLaunchTrajectory(0.5, 0.4, 24, 14, 1.5, -2, 0.3);
-    assert.equal(trajectory.targetX, 12);
-    assert.ok(Math.abs(trajectory.targetY - 7.1) < 0.01);
-    assert.ok(trajectory.launchY < trajectory.targetY);
-    assert.ok(Math.abs(trajectory.launchX - 12.3) < 0.01);
-  });
-
-  it('choreographs staggered opening salvo and 8-shell finale across the sky', () => {
+  it('choreographs staggered multi-wave opening salvo and grand finale across the sky', () => {
     const opening = createOpeningSalvoPlan();
-    assert.ok(opening.length >= 6);
+    assert.ok(opening.length >= 16, 'Opening display should deliver multiple full waves');
     for (let i = 1; i < opening.length; i++) {
       assert.ok(opening[i].delaySec > opening[i - 1].delaySec);
     }
+    assert.ok(opening.some((s) => s.targetX < -12));
+    assert.ok(opening.some((s) => s.targetX > 12));
+    assert.ok(opening.some((s) => Math.abs(s.targetX) < 1));
 
     const finale = createFinaleSalvoPlan(2.2);
-    assert.ok(finale.length >= 8);
-    // Finale spans both left and right sides plus central hero shell
+    assert.ok(finale.length >= 12, 'Grand finale should fire a monumental multi-tier salvo');
     const hasLeft = finale.some((s) => s.targetX < -8);
     const hasRight = finale.some((s) => s.targetX > 8);
     const hasCenter = finale.some((s) => Math.abs(s.targetX) < 1);

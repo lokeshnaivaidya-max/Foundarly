@@ -33,6 +33,7 @@ import { cn } from "@/lib/utils";
 import ProfileDropdown from "@/components/kokonutui/profile-dropdown";
 import SwitchButton from "@/components/kokonutui/switch-button";
 import { useNewYearTheme } from "@/contexts/NewYearThemeContext";
+import { GarlandBorderStrip } from "@/components/ChristmasGarland";
 
 const navLinks = [
   { label: "Home", path: "/home" },
@@ -101,8 +102,6 @@ export default function Header() {
 
   const getInitials = () => {
     try {
-      // Use ONLY the authoritatively resolved profile name — never stale
-      // localStorage cache. Falls back to email initials, then to "U".
       const name = profile?.full_name;
       if (name && typeof name === "string" && name.trim().length > 0) {
         const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -126,266 +125,211 @@ export default function Header() {
 
   const isAdminRole = Boolean(isAdmin);
   const isConsultantRole = !isAdminRole && Boolean(isConsultant);
-  // An authenticated user whose role is still resolving must NEVER temporarily appear as a client
   const isResolvingAuth = Boolean(user && !isAdminRole && (isRoleResolving || authLoading || !profile));
   const isClientRole = Boolean(isClient && !isResolvingAuth && (user ? Boolean(profile && profile.role === 'client') : true));
-
-  // All CTA routing must use the same resolved role booleans below.
-  // The CTA and route guard below share these exact variables — no duplicate
-  // role checks elsewhere in this component.
 
   return (
     <header
       className={cn(
-        "sticky top-0 left-0 right-0 z-50 transition-all duration-300 border-b w-full",
-        isNewYearActive
-          ? scrolled
-            ? "bg-[#040714]/96 border-amber-200/25 shadow-[0_8px_30px_-10px_rgba(230,194,122,0.18)] py-2"
-            : "bg-[#040714]/94 border-amber-200/15 py-2.5 sm:py-3"
-          : scrolled
-            ? "bg-background/85 backdrop-blur-xl border-border/60 shadow-lg shadow-black/5 py-2"
-            : "bg-background/60 backdrop-blur-md border-border/30 py-2.5 sm:py-3"
+        "sticky top-0 left-0 right-0 z-50 transition-all duration-300 w-full border-b",
+        scrolled
+          ? "bg-background/90 backdrop-blur-xl border-border/70 shadow-lg shadow-black/5"
+          : "bg-background/75 backdrop-blur-md border-border/40"
       )}
     >
-      <div className="w-full max-w-7xl xl:max-w-[1440px] 2xl:max-w-[1600px] mx-auto px-3 sm:px-4 md:px-6 flex items-center justify-between gap-2 lg:gap-3 xl:gap-4 min-w-0">
-        {/* Brand Logo */}
-        <Link to="/" className="flex items-center gap-2 shrink-0 group">
-          {logoUrl ? (
-            <img
-              src={logoUrl}
-              alt={logoText}
-              className="h-8 sm:h-9 w-auto object-contain transition-transform duration-200 group-hover:scale-105"
-              onError={() => setLogoUrl(null)}
-            />
-          ) : (
-            <span className="font-display text-xl sm:text-2xl font-bold tracking-tight text-gradient-gold group-hover:opacity-90 transition-opacity whitespace-nowrap">
-              {logoText}
-            </span>
-          )}
-          {isNewYearActive && (
-            <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-semibold tracking-[0.18em] uppercase text-amber-200/90 border-l border-amber-200/25 pl-2">
-              <span aria-hidden="true" className="text-amber-300/70">·</span>
-              <span className="tabular-nums">2027</span>
-            </span>
-          )}
-        </Link>
-
-        {/* Centered Desktop Navigation Bar */}
-        <nav
+      <div className="relative w-full">
+        <div
           className={cn(
-            "hidden lg:flex items-center gap-0.5 xl:gap-1 shrink min-w-0",
-            isNewYearActive
-              ? "px-2 py-1"
-              : "p-1 rounded-full border bg-secondary/40 backdrop-blur-md border-border/40"
+            "w-full max-w-7xl xl:max-w-[1440px] 2xl:max-w-[1600px] mx-auto px-3 sm:px-4 md:px-6 flex items-center justify-between gap-2 lg:gap-3 xl:gap-4 min-w-0",
+            scrolled ? "py-2" : "py-2.5 sm:py-3"
           )}
         >
-          {navLinks.map((link) => {
-            const active = isActive(link.path);
-            return (
-              <Link
-                key={link.path}
-                to={link.path}
-                className={cn(
-                  "relative px-2 lg:px-2 xl:px-2.5 2xl:px-3.5 py-1.5 text-xs xl:text-[13px] 2xl:text-sm font-medium transition-all duration-200 whitespace-nowrap shrink-0",
-                  isNewYearActive ? "" : "rounded-full",
-                  active
-                    ? isNewYearActive
-                      ? "text-amber-200 font-semibold"
-                      : "text-primary font-semibold"
-                    : isNewYearActive
-                      ? "text-slate-300 hover:text-amber-100"
+          {/* Brand Logo */}
+          <Link to="/" className="flex items-center gap-2 shrink-0 group">
+            {logoUrl ? (
+              <img
+                src={logoUrl}
+                alt={logoText}
+                className="h-8 sm:h-9 w-auto object-contain transition-transform duration-200 group-hover:scale-105"
+                onError={() => setLogoUrl(null)}
+              />
+            ) : (
+              <span className="font-display text-xl sm:text-2xl font-bold tracking-tight text-gradient-gold group-hover:opacity-90 transition-opacity whitespace-nowrap">
+                {logoText}
+              </span>
+            )}
+          </Link>
+
+          {/* Centered Desktop Navigation Bar */}
+          <nav className="hidden lg:flex items-center gap-0.5 xl:gap-1 p-1 rounded-full shrink min-w-0 bg-secondary/40 backdrop-blur-md border border-border/40">
+            {navLinks.map((link) => {
+              const active = isActive(link.path);
+              return (
+                <Link
+                  key={link.path}
+                  to={link.path}
+                  className={cn(
+                    "relative px-2 lg:px-2 xl:px-2.5 2xl:px-3.5 py-1 text-xs xl:text-[13px] 2xl:text-sm font-medium transition-all duration-200 whitespace-nowrap rounded-full shrink-0",
+                    active
+                      ? "text-primary font-semibold"
                       : "text-muted-foreground hover:text-foreground"
-                )}
-              >
-                {active &&
-                  (isNewYearActive ? (
-                    <motion.div
-                      layoutId="navbar-active-underline"
-                      className="absolute inset-x-2 -bottom-0.5 h-[2px] bg-gradient-to-r from-amber-200 via-amber-400 to-amber-200 rounded-full"
-                      transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                    />
-                  ) : (
+                  )}
+                >
+                  {active && (
                     <motion.div
                       layoutId="navbar-active-pill"
-                      className="absolute inset-0 rounded-full z-0 border bg-primary/15 border-primary/30"
+                      className="absolute inset-0 rounded-full z-0 bg-primary/15 border border-primary/30"
                       transition={{ type: "spring", stiffness: 400, damping: 30 }}
                     />
-                  ))}
-                <span className="relative z-10">{link.label}</span>
-              </Link>
-            );
-          })}
-        </nav>
+                  )}
+                  <span className="relative z-10">{link.label}</span>
+                </Link>
+              );
+            })}
+          </nav>
 
-        {/* Right Action Area */}
-        <div className="hidden lg:flex items-center gap-1.5 xl:gap-2 2xl:gap-2.5 shrink-0 min-w-0">
-          {/* Grouped Social & Intro Video Pill */}
-          <div className={cn(
-            "flex items-center gap-0.5 border p-0.5 rounded-full shrink-0",
-            isNewYearActive
-              ? "bg-[#081024] border-amber-200/20"
-              : "bg-secondary/50 border-border/60"
-          )}>
-            <a
-              href="https://youtube.com/@foundarly?si=ZHlc2Swj3Rtm37Kn"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="YouTube"
-              title="Foundarly YouTube Channel"
-              className={cn(
-                "p-1.5 hover:text-red-500 hover:scale-110 transition-all rounded-full",
-                isNewYearActive ? "text-slate-300 hover:bg-[#101B38]" : "text-muted-foreground hover:bg-background"
-              )}
-            >
-              <Youtube className="w-3.5 h-3.5" />
-            </a>
-            <a
-              href="https://www.instagram.com/foundarlybusinessworld_in?utm_source=qr&igsh=dmVxNm8wNW93aHV5"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Instagram"
-              title="Foundarly Instagram"
-              className={cn(
-                "p-1.5 hover:text-pink-500 hover:scale-110 transition-all rounded-full",
-                isNewYearActive ? "text-slate-300 hover:bg-[#101B38]" : "text-muted-foreground hover:bg-background"
-              )}
-            >
-              <Instagram className="w-3.5 h-3.5" />
-            </a>
-            <a
-              href="https://youtu.be/L2ndHKr9Q5Y?si=TE35364lR-3dY94F"
-              target="_blank"
-              rel="noopener noreferrer"
-              title="Watch Intro Video"
-              className="inline-flex items-center gap-1 px-1.5 xl:px-2 py-1 rounded-full text-[11px] font-medium bg-red-500/10 text-red-500 hover:bg-red-500 hover:text-white transition-all duration-200"
-            >
-              <PlayCircle className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden 2xl:inline font-semibold">Intro Video</span>
-            </a>
+          {/* Right Action Area */}
+          <div className="hidden lg:flex items-center gap-1.5 xl:gap-2 2xl:gap-2.5 shrink-0 min-w-0">
+            {/* Grouped Social & Intro Video Pill */}
+            <div className="flex items-center gap-0.5 bg-secondary/50 border border-border/60 p-0.5 rounded-full shrink-0">
+              <a
+                href="https://youtube.com/@foundarly?si=ZHlc2Swj3Rtm37Kn"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="YouTube"
+                title="Foundarly YouTube Channel"
+                className="p-1.5 text-muted-foreground hover:text-red-500 hover:bg-background hover:scale-110 transition-all rounded-full"
+              >
+                <Youtube className="w-3.5 h-3.5" />
+              </a>
+              <a
+                href="https://www.instagram.com/foundarlybusinessworld_in?utm_source=qr&igsh=dmVxNm8wNW93aHV5"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Instagram"
+                title="Foundarly Instagram"
+                className="p-1.5 text-muted-foreground hover:text-pink-500 hover:bg-background hover:scale-110 transition-all rounded-full"
+              >
+                <Instagram className="w-3.5 h-3.5" />
+              </a>
+              <a
+                href="https://youtu.be/L2ndHKr9Q5Y?si=TE35364lR-3dY94F"
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Watch Intro Video"
+                className="inline-flex items-center gap-1 px-1.5 xl:px-2 py-1 rounded-full text-[11px] font-medium bg-red-500/10 text-red-500 hover:bg-red-500 hover:text-white transition-all duration-200"
+              >
+                <PlayCircle className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden 2xl:inline font-semibold">Intro Video</span>
+              </a>
+            </div>
+
+            {isClientRole && !isResolvingAuth && (
+              <Link to="/apply-consultant" className="hidden xl:inline-flex shrink-0">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="text-xs font-medium rounded-full px-2.5 xl:px-3 h-8 whitespace-nowrap text-muted-foreground hover:text-foreground hover:bg-secondary/60"
+                >
+                  Become an Expert
+                </Button>
+              </Link>
+            )}
+
+            {!user && (
+              <Link to="/login" className="shrink-0">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="text-xs font-medium rounded-full px-2.5 xl:px-3 h-8 text-muted-foreground hover:text-foreground hover:bg-secondary/60"
+                >
+                  Sign In
+                </Button>
+              </Link>
+            )}
+
+            {/* Primary CTA - Role based */}
+            {!user ? null : isAdminRole ? (
+              <Link to="/admin" className="shrink-0">
+                <Button
+                  size="sm"
+                  className="font-semibold text-xs xl:text-sm hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 rounded-full px-3 lg:px-3.5 xl:px-4 py-1.5 h-8 xl:h-9 whitespace-nowrap bg-primary hover:bg-primary/90 text-primary-foreground shadow-md shadow-primary/20 hover:shadow-lg hover:shadow-primary/30"
+                >
+                  Admin Dashboard
+                </Button>
+              </Link>
+            ) : isConsultantRole ? (
+              <Link to="/consultant/dashboard" className="shrink-0">
+                <Button
+                  size="sm"
+                  className="font-semibold text-xs xl:text-sm hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 rounded-full px-3 lg:px-3.5 xl:px-4 py-1.5 h-8 xl:h-9 whitespace-nowrap bg-primary hover:bg-primary/90 text-primary-foreground shadow-md shadow-primary/20 hover:shadow-lg hover:shadow-primary/30"
+                >
+                  Consultant Dashboard
+                </Button>
+              </Link>
+            ) : isResolvingAuth ? (
+              null
+            ) : isClientRole ? (
+              <Link to="/booking" className="shrink-0">
+                <Button
+                  size="sm"
+                  className="font-semibold text-xs xl:text-sm hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 rounded-full px-3 lg:px-3.5 xl:px-4 py-1.5 h-8 xl:h-9 whitespace-nowrap bg-primary hover:bg-primary/90 text-primary-foreground shadow-md shadow-primary/20 hover:shadow-lg hover:shadow-primary/30"
+                >
+                  Book a Session
+                </Button>
+              </Link>
+            ) : null}
+
+            {/* Kokonut UI Theme Switcher */}
+            <SwitchButton size="sm" showLabel={false} className="shrink-0" />
+
+            {/* Authenticated User Profile Dropdown */}
+            {user && (
+              <ProfileDropdown className="shrink-0 min-w-0" />
+            )}
           </div>
 
-          {isClientRole && !isResolvingAuth && (
-            <Link to="/apply-consultant" className="hidden xl:inline-flex shrink-0">
-              <Button
-                variant="ghost"
-                size="sm"
-                className={cn(
-                  "text-xs font-medium rounded-full px-2.5 xl:px-3 h-8 whitespace-nowrap",
-                  isNewYearActive
-                    ? "text-slate-200 hover:text-amber-200 hover:bg-amber-200/10"
-                    : "text-muted-foreground hover:text-foreground hover:bg-secondary/60"
-                )}
-              >
-                Become an Expert
-              </Button>
-            </Link>
-          )}
+          {/* Mobile Header Right Actions */}
+          <div className="flex lg:hidden items-center gap-2">
+            {!user ? null : isAdminRole ? (
+              <Link to="/admin">
+                <Button size="sm" className="text-xs rounded-full px-3 py-1.5 font-semibold bg-primary hover:bg-primary/90 text-primary-foreground">
+                  Admin
+                </Button>
+              </Link>
+            ) : isConsultantRole ? (
+              <Link to="/consultant/dashboard">
+                <Button size="sm" className="text-xs rounded-full px-3 py-1.5 font-semibold bg-primary hover:bg-primary/90 text-primary-foreground">
+                  Dashboard
+                </Button>
+              </Link>
+            ) : isResolvingAuth ? (
+              null
+            ) : isClientRole ? (
+              <Link to="/booking">
+                <Button size="sm" className="text-xs rounded-full px-3 py-1.5 font-semibold bg-primary hover:bg-primary/90 text-primary-foreground">
+                  Book
+                </Button>
+              </Link>
+            ) : null}
 
-          {!user && (
-            <Link to="/login" className="shrink-0">
-              <Button
-                variant={isNewYearActive ? "outline" : "ghost"}
-                size="sm"
-                className={cn(
-                  "text-xs font-medium rounded-full px-2.5 xl:px-3 h-8",
-                  isNewYearActive
-                    ? "border-amber-200/30 bg-[#081024] text-amber-100 hover:bg-amber-300/15 hover:border-amber-200/60"
-                    : "text-muted-foreground hover:text-foreground hover:bg-secondary/60"
-                )}
-              >
-                Sign In
-              </Button>
-            </Link>
-          )}
-
-          {/* Primary CTA - Role based */}
-          {!user ? null : isAdminRole ? (
-            <Link to="/admin" className="shrink-0">
-              <Button
-                size="sm"
-                className={cn(
-                  "font-semibold text-xs xl:text-sm hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 rounded-full px-3 lg:px-3.5 xl:px-4 py-1.5 h-8 xl:h-9 whitespace-nowrap",
-                  isNewYearActive
-                    ? "ny-btn-gold border border-amber-200/40"
-                    : "bg-primary hover:bg-primary/90 text-primary-foreground shadow-md shadow-primary/20 hover:shadow-lg hover:shadow-primary/30"
-                )}
-              >
-                Admin Dashboard
-              </Button>
-            </Link>
-          ) : isConsultantRole ? (
-            <Link to="/consultant/dashboard" className="shrink-0">
-              <Button
-                size="sm"
-                className={cn(
-                  "font-semibold text-xs xl:text-sm hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 rounded-full px-3 lg:px-3.5 xl:px-4 py-1.5 h-8 xl:h-9 whitespace-nowrap",
-                  isNewYearActive
-                    ? "ny-btn-gold border border-amber-200/40"
-                    : "bg-primary hover:bg-primary/90 text-primary-foreground shadow-md shadow-primary/20 hover:shadow-lg hover:shadow-primary/30"
-                )}
-              >
-                Consultant Dashboard
-              </Button>
-            </Link>
-          ) : isResolvingAuth ? (
-            null
-          ) : isClientRole ? (
-            <Link to="/booking" className="shrink-0">
-              <Button
-                size="sm"
-                className={cn(
-                  "font-semibold text-xs xl:text-sm hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 rounded-full px-3 lg:px-3.5 xl:px-4 py-1.5 h-8 xl:h-9 whitespace-nowrap",
-                  isNewYearActive
-                    ? "ny-btn-gold border border-amber-200/40"
-                    : "bg-primary hover:bg-primary/90 text-primary-foreground shadow-md shadow-primary/20 hover:shadow-lg hover:shadow-primary/30"
-                )}
-              >
-                Book a Session
-              </Button>
-            </Link>
-          ) : null}
-
-          {/* Kokonut UI Theme Switcher */}
-          <SwitchButton size="sm" showLabel={false} className="shrink-0" />
-
-          {/* Authenticated User Profile Dropdown (Kokonut UI Account Menu) */}
-          {user && (
-            <ProfileDropdown className="shrink-0 min-w-0" />
-          )}
+            <button
+              className="p-2 rounded-full text-foreground hover:bg-secondary/80 transition-colors"
+              onClick={() => setMobileOpen(!mobileOpen)}
+              aria-label="Toggle navigation menu"
+            >
+              {mobileOpen ? <X size={20} /> : <Menu size={20} />}
+            </button>
+          </div>
         </div>
 
-        {/* Mobile Header Right Actions */}
-        <div className="flex lg:hidden items-center gap-2">
-          {!user ? null : isAdminRole ? (
-            <Link to="/admin">
-              <Button size="sm" className="bg-primary hover:bg-primary/90 text-primary-foreground text-xs rounded-full px-3 py-1.5 font-semibold">
-                Admin
-              </Button>
-            </Link>
-          ) : isConsultantRole ? (
-            <Link to="/consultant/dashboard">
-              <Button size="sm" className="bg-primary hover:bg-primary/90 text-primary-foreground text-xs rounded-full px-3 py-1.5 font-semibold">
-                Dashboard
-              </Button>
-            </Link>
-          ) : isResolvingAuth ? (
-            null
-          ) : isClientRole ? (
-            <Link to="/booking">
-              <Button size="sm" className="bg-primary hover:bg-primary/90 text-primary-foreground text-xs rounded-full px-3 py-1.5 font-semibold">
-                Book
-              </Button>
-            </Link>
-          ) : null}
-
-          <button
-            className="p-2 text-foreground rounded-full hover:bg-secondary/80 transition-colors"
-            onClick={() => setMobileOpen(!mobileOpen)}
-            aria-label="Toggle navigation menu"
-          >
-            {mobileOpen ? <X size={20} /> : <Menu size={20} />}
-          </button>
-        </div>
+        {/* Natural Christmas floral garland draped tastefully along the bottom border of the navbar */}
+        {isNewYearActive && (
+          <GarlandBorderStrip
+            height={24}
+            className="absolute -bottom-[12px] left-0 right-0 z-10 opacity-95"
+          />
+        )}
       </div>
 
       {/* Mobile Drawer Menu */}
@@ -396,9 +340,9 @@ export default function Header() {
             animate={{ opacity: 1, height: "auto" }}
             exit={{ opacity: 0, height: 0 }}
             transition={{ duration: 0.25, ease: "easeInOut" }}
-            className="lg:hidden bg-background/95 backdrop-blur-2xl border-b border-border/80 overflow-hidden shadow-2xl"
+            className="lg:hidden border-b overflow-hidden shadow-2xl bg-background/95 backdrop-blur-2xl border-border/80"
           >
-            <nav className="flex flex-col p-5 gap-1.5">
+            <nav className="flex flex-col p-5 pt-6 gap-1.5">
               {navLinks.map((link) => {
                 const active = isActive(link.path);
                 return (
@@ -421,7 +365,7 @@ export default function Header() {
               <div className="mt-3 pt-3 border-t border-border/60 flex flex-col gap-2">
                 {user ? (
                   <>
-                    <div className="flex items-center gap-3 px-3 py-2 bg-secondary/30 rounded-xl mb-1">
+                    <div className="flex items-center gap-3 px-3 py-2 rounded-xl mb-1 bg-secondary/30">
                       <Avatar className="h-9 w-9 border border-primary/20">
                         <AvatarImage
                           src={profile?.avatar_url || user.user_metadata?.avatar_url}
@@ -432,10 +376,10 @@ export default function Header() {
                         </AvatarFallback>
                       </Avatar>
                       <div className="flex flex-col min-w-0">
-                        <span className="text-xs font-semibold text-foreground truncate">
+                        <span className="text-xs font-semibold truncate text-foreground">
                           {profile?.full_name || "User Account"}
                         </span>
-                        <span className="text-[11px] text-muted-foreground truncate">
+                        <span className="text-[11px] truncate text-muted-foreground">
                           {user.email}
                         </span>
                       </div>
@@ -456,7 +400,7 @@ export default function Header() {
                         to="/consultant/dashboard"
                         className="flex items-center gap-2 text-xs py-2 px-3 font-semibold text-primary"
                       >
-                        <Briefcase className="h-4 w-4 text-primary" />
+                        <Briefcase className="h-4 w-4" />
                         <span>Consultant Dashboard</span>
                       </Link>
                     )}
@@ -466,7 +410,7 @@ export default function Header() {
                         to="/admin"
                         className="flex items-center gap-2 text-xs py-2 px-3 font-semibold text-primary"
                       >
-                        <ShieldCheck className="h-4 w-4 text-primary" />
+                        <ShieldCheck className="h-4 w-4" />
                         <span>Admin Dashboard</span>
                       </Link>
                     )}
@@ -508,13 +452,13 @@ export default function Header() {
 
                 {isAdminRole ? (
                   <Link to="/admin" className="w-full mt-1">
-                    <Button size="sm" className="w-full bg-primary hover:bg-primary/90 text-primary-foreground font-semibold text-xs rounded-full py-2.5">
+                    <Button size="sm" className="w-full font-semibold text-xs rounded-full py-2.5 bg-primary hover:bg-primary/90 text-primary-foreground">
                       Admin Dashboard
                     </Button>
                   </Link>
                 ) : isConsultantRole ? (
                   <Link to="/consultant/dashboard" className="w-full mt-1">
-                    <Button size="sm" className="w-full bg-primary hover:bg-primary/90 text-primary-foreground font-semibold text-xs rounded-full py-2.5">
+                    <Button size="sm" className="w-full font-semibold text-xs rounded-full py-2.5 bg-primary hover:bg-primary/90 text-primary-foreground">
                       Consultant Dashboard
                     </Button>
                   </Link>
@@ -522,7 +466,7 @@ export default function Header() {
                   null
                 ) : (
                   <Link to="/booking" className="w-full mt-1">
-                    <Button size="sm" className="w-full bg-primary hover:bg-primary/90 text-primary-foreground font-semibold text-xs rounded-full py-2.5">
+                    <Button size="sm" className="w-full font-semibold text-xs rounded-full py-2.5 bg-primary hover:bg-primary/90 text-primary-foreground">
                       Book a Session
                     </Button>
                   </Link>

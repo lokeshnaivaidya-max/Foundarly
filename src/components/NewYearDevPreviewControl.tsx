@@ -1,4 +1,4 @@
-import { Sparkles, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useNewYearTheme } from '@/contexts/NewYearThemeContext';
 
 /**
@@ -16,15 +16,15 @@ export default function NewYearDevPreviewControl() {
     <div
       role="status"
       aria-label="New Year 2027 Development Preview Active"
-      className="fixed bottom-4 left-4 z-40 flex items-center gap-2 rounded-lg border border-amber-300/35 bg-[#060B19]/95 px-3 py-1.5 text-xs text-amber-100 shadow-lg"
+      className="fixed bottom-4 left-4 z-40 flex items-center gap-2 rounded-lg border border-border bg-card/95 backdrop-blur-md px-3 py-1.5 text-xs text-foreground shadow-lg"
     >
-      <Sparkles className="h-3.5 w-3.5 text-amber-300 shrink-0" aria-hidden="true" />
-      <span className="font-medium whitespace-nowrap">2027 Preview</span>
+      <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-emerald-600 dark:bg-emerald-500 shrink-0" />
+      <span className="font-semibold whitespace-nowrap">2027 Preview</span>
       <button
         type="button"
         onClick={disablePreview}
         aria-label="Exit New Year 2027 preview"
-        className="inline-flex items-center gap-1 rounded-full bg-amber-300/15 px-2 py-0.5 text-[11px] font-semibold text-amber-200 hover:bg-amber-300/25 transition-colors cursor-pointer whitespace-nowrap focus:outline-none focus:ring-2 focus:ring-amber-300"
+        className="inline-flex items-center gap-1 rounded-md border border-border bg-secondary px-2 py-0.5 text-[11px] font-semibold text-foreground hover:bg-secondary/80 transition-colors cursor-pointer whitespace-nowrap focus:outline-none focus:ring-2 focus:ring-primary"
       >
         <X className="h-3 w-3" aria-hidden="true" />
         <span>Restore Original</span>

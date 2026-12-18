@@ -130,97 +130,25 @@ html {
 }
 
 /* =========================================================================
-   Temporary New Year 2027 Visual Theme Layer (html.newyear-2027)
-   Deep Midnight Navy (#050A18), Obsidian Black (#020510),
-   Champagne Gold (#F3D27A / #C9962E), Platinum Silver (#E2E8F0 / #94A3B8)
-   Scoped strictly to html.newyear-2027 so default theme remains unchanged.
+   Temporary New Year 2027 Festive Layer (html.newyear-2027)
+   Preserves Foundarly's original light & dark identity, clean card surfaces,
+   and readable navbar while layering tasteful Christmas floral garlands and
+   live 3D ambient fireworks behind page content.
    ========================================================================= */
-html.newyear-2027 body {
-  font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
-  background-color: #020510;
-  background-image:
-    radial-gradient(ellipse 85% 50% at 50% -10%, rgba(230, 194, 122, 0.12), transparent 65%),
-    radial-gradient(ellipse 65% 45% at 88% 85%, rgba(26, 48, 102, 0.28), transparent 72%),
-    radial-gradient(ellipse 55% 40% at 10% 48%, rgba(148, 163, 184, 0.07), transparent 68%);
-  background-attachment: fixed;
-  color: #f7f1e3;
+
+/* Snapshot the completed destination theme during SwitchButton's circular reveal */
+html[data-theme-reveal] body,
+html[data-theme-reveal] header,
+html[data-theme-reveal] footer,
+html[data-theme-reveal] main,
+html[data-theme-reveal] section {
+  transition: none !important;
 }
 
-html.newyear-2027 h1,
-html.newyear-2027 h2,
-html.newyear-2027 h3,
-html.newyear-2027 h4 {
-  font-family: 'Playfair Display', serif;
-  letter-spacing: -0.015em;
-}
-
-html.newyear-2027 .text-gradient-gold {
-  background-image: linear-gradient(135deg, #fffdf4 0%, #f6db92 38%, #cf9a32 76%, #faedc8 100%);
-}
-
-html.newyear-2027 .text-gradient-silver {
-  @apply bg-clip-text text-transparent;
-  background-image: linear-gradient(135deg, #ffffff 0%, #e2e8f0 48%, #94a3b8 100%);
-}
-
-html.newyear-2027 .glow-gold {
-  box-shadow: 0 0 44px -10px rgba(230, 194, 122, 0.55), 0 0 22px -6px rgba(212, 175, 55, 0.36);
-}
-
-html.newyear-2027 .glow-gold-sm {
-  box-shadow: 0 0 24px -6px rgba(230, 194, 122, 0.42);
-}
-
-html.newyear-2027 .bg-gradient-hero {
-  background: transparent;
-}
-
-html.newyear-2027 .bg-gradient-dark {
-  background:
-    radial-gradient(ellipse 75% 50% at 50% 0%, rgba(203, 213, 225, 0.06) 0%, transparent 65%),
-    linear-gradient(180deg, rgba(4, 8, 20, 0.86) 0%, rgba(9, 16, 38, 0.9) 55%, rgba(4, 8, 20, 0.88) 100%);
-}
-
-html.newyear-2027 .bg-gradient-card {
-  background: linear-gradient(158deg, rgba(13, 21, 46, 0.9) 0%, rgba(5, 9, 22, 0.96) 100%);
-  border-color: rgba(230, 194, 122, 0.24);
-  box-shadow: 0 18px 42px -18px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 246, 218, 0.12);
-  transition: border-color 0.25s ease, box-shadow 0.25s ease, transform 0.25s ease;
-}
-
-html.newyear-2027 .bg-gradient-card:hover {
-  border-color: rgba(246, 219, 146, 0.56);
-  box-shadow: 0 24px 48px -16px rgba(212, 175, 55, 0.26), inset 0 1px 0 rgba(255, 246, 218, 0.24);
-}
-
-html.newyear-2027 .ny-section-surface {
-  background: linear-gradient(180deg, rgba(3, 6, 18, 0.8) 0%, rgba(7, 13, 32, 0.86) 50%, rgba(3, 6, 18, 0.82) 100%);
-}
-
-html.newyear-2027 .ny-section-divider {
-  background: linear-gradient(90deg, transparent 0%, rgba(203, 213, 225, 0.22) 22%, rgba(244, 213, 141, 0.58) 50%, rgba(203, 213, 225, 0.22) 78%, transparent 100%);
-}
-
-html.newyear-2027 .ny-card-obsidian {
-  background: linear-gradient(160deg, rgba(12, 20, 44, 0.92) 0%, rgba(4, 8, 21, 0.97) 100%);
-  border: 1px solid rgba(230, 194, 122, 0.24);
-  box-shadow: 0 20px 44px -18px rgba(0, 0, 0, 0.86), inset 0 1px 0 rgba(255, 246, 214, 0.14);
-}
-
-html.newyear-2027 .ny-card-obsidian:hover {
-  border-color: rgba(246, 219, 146, 0.55);
-  box-shadow: 0 26px 52px -16px rgba(212, 175, 55, 0.24), inset 0 1px 0 rgba(255, 246, 214, 0.24);
-}
-
-html.newyear-2027 .ny-btn-gold {
-  background: linear-gradient(135deg, #fff6d2 0%, #eac76f 50%, #c6932c 100%);
-  color: #060913;
-  box-shadow: 0 10px 32px -8px rgba(230, 194, 122, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.65);
-}
-
-html.newyear-2027 .ny-btn-gold:hover {
-  background: linear-gradient(135deg, #fffae3 0%, #f3d482 50%, #d4a138 100%);
-  box-shadow: 0 14px 38px -6px rgba(230, 194, 122, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.75);
+html.newyear-2027 main,
+html.newyear-2027 footer {
+  position: relative;
+  z-index: 10;
 }
 
 @media (prefers-reduced-motion: reduce) {

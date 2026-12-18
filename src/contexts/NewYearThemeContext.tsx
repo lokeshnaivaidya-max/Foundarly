@@ -35,37 +35,6 @@ const IS_DEV = Boolean(import.meta.env.DEV);
 const defaultClock = () => new Date();
 const NEW_YEAR_ENTERED_STORAGE_KEY = 'foundarly_newyear2027_entered';
 
-const NEW_YEAR_CSS_VARS: Record<string, string> = {
-  '--background': '224 52% 5%',
-  '--foreground': '42 42% 95%',
-  '--card': '224 40% 9%',
-  '--card-foreground': '42 38% 94%',
-  '--popover': '224 42% 9%',
-  '--popover-foreground': '42 38% 94%',
-  '--primary': '43 76% 64%',
-  '--primary-foreground': '224 55% 6%',
-  '--secondary': '222 32% 14%',
-  '--secondary-foreground': '216 24% 88%',
-  '--muted': '223 30% 12%',
-  '--muted-foreground': '216 18% 72%',
-  '--accent': '38 78% 54%',
-  '--accent-foreground': '224 55% 6%',
-  '--border': '42 36% 24%',
-  '--input': '223 28% 18%',
-  '--ring': '43 76% 64%',
-  '--gold-glow': '43 88% 66%',
-  '--gold-muted': '40 45% 46%',
-  '--surface-elevated': '224 38% 11%',
-  '--sidebar-background': '224 52% 5%',
-  '--sidebar-foreground': '42 38% 94%',
-  '--sidebar-primary': '43 76% 64%',
-  '--sidebar-primary-foreground': '224 55% 6%',
-  '--sidebar-accent': '223 30% 12%',
-  '--sidebar-accent-foreground': '42 38% 94%',
-  '--sidebar-border': '42 36% 24%',
-  '--sidebar-ring': '43 76% 64%',
-};
-
 function readStoredDevPreview(): string | null {
   if (!IS_DEV || typeof window === 'undefined') return null;
   try {
@@ -196,16 +165,13 @@ export function NewYearThemeProvider({
     };
   }, [clock, computeState]);
 
-  // Apply or cleanly remove the temporary visual theme layer on <html>
+  // Apply or cleanly remove the temporary New Year visual theme layer while preserving light/dark choice
   useLayoutEffect(() => {
     const root = document.documentElement;
     if (state.isActive) {
       root.dataset.newyearActive = 'true';
-      root.classList.add('newyear-2027', 'dark');
-      root.style.colorScheme = 'dark';
-      for (const [key, value] of Object.entries(NEW_YEAR_CSS_VARS)) {
-        root.style.setProperty(key, value);
-      }
+      root.classList.add('newyear-2027');
+      reapplyTheme();
     } else {
       delete root.dataset.newyearActive;
       root.classList.remove('newyear-2027');

@@ -177,9 +177,15 @@ function revealFrom(button: HTMLElement, apply: () => void) {
     })
     .catch(() => {});
 
+  const safetyTimer = window.setTimeout(() => {
+    root.removeAttribute(REVEAL_ATTR);
+    revealRunning = false;
+  }, 750);
+
   transition.finished
     .catch(() => {})
     .finally(() => {
+      window.clearTimeout(safetyTimer);
       root.removeAttribute(REVEAL_ATTR);
       revealRunning = false;
     });
@@ -228,10 +234,6 @@ export function SwitchButton({
     const button = e.currentTarget;
 
     const apply = () => {
-      if (root.dataset.newyearActive === "true") {
-        handleThemeChange?.(next);
-        return;
-      }
       const parts = [
         ...(iconRef.current?.querySelectorAll("[data-part]") ?? []),
         ...(labelRef.current?.querySelectorAll("[data-part]") ?? []),

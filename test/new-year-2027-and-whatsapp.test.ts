@@ -344,41 +344,109 @@ describe('WhatsApp Contact Config & Floating UI Separation', () => {
     assert.ok(!whatsappSource.includes('9170367'));
   });
 
-  it('provides interactive 3D WebGL fireworks celebration and sitewide ambient backdrop with reduced-motion and zero audio', () => {
+  it('provides strict 3-phase 3D WebGL fireworks celebration, zero sparkle decorations, and dual-mode theme switching', () => {
     const overlaySource = fs.readFileSync(
       path.resolve('src/components/NewYearCelebrationOverlay.tsx'),
-      'utf8'
-    );
-    const backdropSource = fs.readFileSync(
-      path.resolve('src/components/NewYearWebsiteBackdrop.tsx'),
       'utf8'
     );
     const canvas3dSource = fs.readFileSync(
       path.resolve('src/components/NewYearFireworks3D.tsx'),
       'utf8'
     );
-    const appSource = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
 
+    assert.ok(overlaySource.includes('data-phase'));
+    assert.ok(overlaySource.includes("'fireworks'"));
+    assert.ok(overlaySource.includes("'new-year-greeting'"));
+    assert.ok(overlaySource.includes("'main-website'"));
     assert.ok(overlaySource.includes('HAPPY NEW YEAR'));
     assert.ok(overlaySource.includes('2027'));
-    assert.ok(overlaySource.includes('Explore Foundarly'));
+    assert.ok(!overlaySource.includes("navigate('/home')"), 'Must NOT redirect / to /home');
+    assert.ok(!overlaySource.includes('Explore Foundarly'));
+    assert.ok(!overlaySource.includes('Skip to Site'));
+    assert.ok(!overlaySource.includes('GoldDiamondCrest'));
+    assert.ok(!overlaySource.includes('M12 2L14.8'));
     assert.ok(overlaySource.includes('prefers-reduced-motion'));
     assert.ok(overlaySource.includes('triggerFinaleSalvo'));
     assert.ok(overlaySource.includes('launchAtScreenPoint'));
     assert.ok(overlaySource.includes('onPointerMove'));
     assert.ok(overlaySource.includes('onPointerDown'));
-    assert.ok(overlaySource.includes('onTouchMove'));
-
-    assert.ok(appSource.includes('<NewYearWebsiteBackdrop />'));
-    assert.ok(backdropSource.includes('shouldTriggerPointerFirework'));
-    assert.ok(backdropSource.includes('pointermove'));
-    assert.ok(backdropSource.includes('touchmove'));
-
+    assert.ok(overlaySource.includes("touchAction: 'none'"));
+    assert.ok(!overlaySource.includes('Sparkles'));
+    assert.ok(!overlaySource.includes('✨'));
+    assert.ok(!overlaySource.includes('🎆'));
+    assert.ok(!overlaySource.includes('🎇'));
+    assert.ok(!canvas3dSource.includes('✨'));
     assert.ok(!overlaySource.includes('<audio'));
     assert.ok(!overlaySource.includes('new Audio'));
     assert.ok(!canvas3dSource.includes('<audio'));
     assert.ok(!canvas3dSource.includes('new Audio'));
     assert.ok(canvas3dSource.includes('webglcontextlost'));
     assert.ok(canvas3dSource.includes('dispose()'));
+    assert.ok(canvas3dSource.includes('LIGHT_MODE_FIREWORK_PALETTES'));
+
+    // Verify natural botanical Christmas floral garland assets & component exist
+    assert.ok(fs.existsSync(path.resolve('public/assets/xmas-garland-corner.png')));
+    assert.ok(fs.existsSync(path.resolve('public/assets/xmas-garland-strip.png')));
+    const garlandSrc = fs.readFileSync(path.resolve('src/components/ChristmasGarland.tsx'), 'utf8');
+    assert.ok(garlandSrc.includes('/assets/xmas-garland-corner.png'));
+    assert.ok(garlandSrc.includes('/assets/xmas-garland-strip.png'));
+
+    // Verify original Expert Business Consultants homepage copy is preserved
+    const consultantsSrc = fs.readFileSync(path.resolve('src/pages/Consultants.tsx'), 'utf8');
+    assert.ok(consultantsSrc.includes('Explore Verified'));
+    assert.ok(consultantsSrc.includes('Consultants'));
+    assert.ok(consultantsSrc.includes('GarlandCorner'));
+    assert.ok(consultantsSrc.includes('Replay 2027 Fireworks Show'));
+
+    // Verify public components have zero leftover heavy ny-* classes and zero sparkle/emoji decorations
+    const publicFiles = [
+      'src/components/Header.tsx',
+      'src/components/Footer.tsx',
+      'src/components/NewYearDevPreviewControl.tsx',
+      'src/components/home/HeroSection.tsx',
+      'src/components/home/ServicesSection.tsx',
+      'src/components/home/HowItWorksSection.tsx',
+      'src/components/home/ConsultantsSection.tsx',
+      'src/components/home/TestimonialsSection.tsx',
+      'src/components/home/TrustSection.tsx',
+      'src/components/home/ClosingCTASection.tsx',
+      'src/pages/Consultants.tsx',
+    ];
+    for (const relPath of publicFiles) {
+      const src = fs.readFileSync(path.resolve(relPath), 'utf8');
+      assert.ok(!src.includes('M12 2L14.8'), `${relPath} must not contain 4-point sparkle SVG`);
+      assert.ok(!src.includes('Sparkles'), `${relPath} must not use Sparkles icon`);
+      assert.ok(!src.includes('✨'), `${relPath} must not contain sparkle emoji`);
+      assert.ok(!src.includes('🎄'), `${relPath} must not contain Christmas tree emoji`);
+      assert.ok(!src.includes('❄️'), `${relPath} must not contain snowflake emoji`);
+      assert.ok(!src.includes('🎆'), `${relPath} must not contain fireworks emoji`);
+      assert.ok(!src.includes('ny-card'), `${relPath} must not use removed ny-card class`);
+      assert.ok(!src.includes('ny-festive-navbar'), `${relPath} must not use removed ny-festive-navbar class`);
+      assert.ok(!src.includes('ny-ornament-rule'), `${relPath} must not use removed ny-ornament-rule class`);
+      assert.ok(!src.includes('ny-icon-well'), `${relPath} must not use removed ny-icon-well class`);
+      assert.ok(!src.includes('--ny-'), `${relPath} must not reference removed --ny-* vars`);
+    }
+
+    // Verify light/dark theme toggle is never blocked by New Year mode
+    const themeCtx = fs.readFileSync(path.resolve('src/contexts/ThemeContext.tsx'), 'utf8');
+    const nyCtx = fs.readFileSync(path.resolve('src/contexts/NewYearThemeContext.tsx'), 'utf8');
+    const switchSrc = fs.readFileSync(path.resolve('src/components/kokonutui/switch-button.tsx'), 'utf8');
+    assert.ok(!themeCtx.includes("if (!force && root.dataset.newyearActive === 'true') return"));
+    assert.ok(!nyCtx.includes("root.classList.add('newyear-2027', 'dark')"));
+    assert.ok(!switchSrc.includes('if (root.dataset.newyearActive === "true")'));
+    assert.ok(!themeCtx.includes('isNewYear'), 'ThemeContext must use Foundarly original light/dark palette');
+
+    const headerSrc = fs.readFileSync(path.resolve('src/components/Header.tsx'), 'utf8');
+    const footerSrc = fs.readFileSync(path.resolve('src/components/Footer.tsx'), 'utf8');
+    assert.ok(headerSrc.includes('GarlandBorderStrip'));
+    assert.ok(footerSrc.includes('GarlandBorderStrip'));
+
+    const ambientSource = fs.readFileSync(
+      path.resolve('src/components/NewYearAmbientSky.tsx'),
+      'utf8'
+    );
+    assert.ok(ambientSource.includes('pointermove'));
+    assert.ok(ambientSource.includes('pointerdown'));
+    assert.ok(ambientSource.includes('themeMode'));
   });
 });

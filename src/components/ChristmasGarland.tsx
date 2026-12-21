@@ -1,4 +1,5 @@
 import { cn } from "@/lib/utils";
+import { useNewYearTheme } from "@/contexts/NewYearThemeContext";
 
 export interface GarlandCornerProps {
   position?: "top-right" | "top-left" | "bottom-right" | "bottom-left";
@@ -31,6 +32,10 @@ export function GarlandCorner({
   size = "sm",
   className,
 }: GarlandCornerProps) {
+  const { isNewYearActive } = useNewYearTheme();
+  if (isNewYearActive) return (
+    <div aria-hidden="true" className={cn("newyear-corner-burst absolute z-20 pointer-events-none select-none", POSITION_CLASSES[position], SIZE_CLASSES[size], className)} />
+  );
   return (
     <img
       src="/assets/xmas-garland-corner.png"
@@ -59,6 +64,10 @@ export interface GarlandBorderStripProps {
  * small red winter flowers & berries, subtle fine gold accents).
  */
 export function GarlandBorderStrip({ height = 24, className }: GarlandBorderStripProps) {
+  const { isNewYearActive } = useNewYearTheme();
+  if (isNewYearActive) return (
+    <div aria-hidden="true" className={cn("newyear-festival-strip pointer-events-none select-none w-full", className)} style={{ height: `${height}px` }} />
+  );
   return (
     <div
       aria-hidden="true"

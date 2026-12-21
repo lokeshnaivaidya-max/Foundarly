@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useNewYearTheme } from '@/contexts/NewYearThemeContext';
+import NewYearFireworksFallback from '@/components/NewYearFireworksFallback';
 import type { NewYearFireworks3DHandle } from '@/components/NewYearFireworks3D';
 const NewYearFireworks3D = lazy(() => import('@/components/NewYearFireworks3D'));
 import { useTheme } from '@/contexts/ThemeContext';
@@ -30,6 +31,8 @@ export default function NewYearAmbientSky() {
   const { theme } = useTheme();
   const location = useLocation();
   const fireworksRef = useRef<NewYearFireworks3DHandle>(null);
+  const fallbackRef = useRef<NewYearFireworks3DHandle>(null);
+  const [gpuReady, setGpuReady] = useState(false);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
   const [ready, setReady] = useState(false);
   const [reducedMotion, setReducedMotion] = useState<boolean>(() => {
@@ -40,8 +43,8 @@ export default function NewYearAmbientSky() {
   const moveThrottler = useMemo(
     () =>
       createInteractionThrottler({
-        minIntervalMs: 700,
-        minDistancePx: 110,
+        minIntervalMs: 360,
+        minDistancePx: 75,
       }),
     []
   );
@@ -59,14 +62,15 @@ export default function NewYearAmbientSky() {
     (prefix) => location.pathname === prefix || location.pathname.startsWith(`${prefix}/`)
   );
 
-  const eligible = isNewYearActive && !isCelebrationVisible && !isExcludedRoute && !reducedMotion && !webglUnavailable;
+  const eligible = isNewYearActive && !isCelebrationVisible && !isExcludedRoute && !reducedMotion;
 
   // Let the underlying page paint and become interactive before setting up the ambient canvas.
-  // Coarse-pointer devices keep the festive theme without continuous GPU work.
+  // Touch devices also get interactive fireworks, with bounded particle counts.
   useEffect(() => {
     setReady(false);
-    if (!eligible || !window.matchMedia('(pointer: fine)').matches) return;
-    const timer = window.setTimeout(() => setReady(true), 1500);
+    setGpuReady(false);
+    if (!eligible) return;
+    const timer = window.setTimeout(() => setReady(true), 320);
     return () => window.clearTimeout(timer);
   }, [eligible]);
 
@@ -76,17 +80,18 @@ export default function NewYearAmbientSky() {
     if (!shouldRender) return;
 
     const handlePointerMove = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return; // Taps celebrate, scrolling never interferes.
       if (!moveThrottler.shouldTriggerMove(e.clientX, e.clientY, performance.now())) {
         return;
       }
-      fireworksRef.current?.burstAtScreenPoint(e.clientX, e.clientY, 0.86);
+      (gpuReady ? fireworksRef.current : fallbackRef.current)?.burstAtScreenPoint(e.clientX, e.clientY, 0.86);
     };
 
     const handlePointerDown = (e: PointerEvent) => {
       const target = e.target as HTMLElement | null;
       if (target?.closest('input, textarea, select')) return;
       moveThrottler.recordExplicitBurst(e.clientX, e.clientY, performance.now());
-      fireworksRef.current?.burstAtScreenPoint(e.clientX, e.clientY, 1.05);
+      (gpuReady ? fireworksRef.current : fallbackRef.current)?.burstAtScreenPoint(e.clientX, e.clientY, 1.05);
     };
 
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
@@ -95,7 +100,7 @@ export default function NewYearAmbientSky() {
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerdown', handlePointerDown);
     };
-  }, [shouldRender, moveThrottler]);
+  }, [shouldRender, moveThrottler, gpuReady]);
 
   if (!shouldRender) {
     return null;
@@ -106,18 +111,22 @@ export default function NewYearAmbientSky() {
       aria-hidden="true"
       data-testid="newyear-ambient-sky"
       data-theme-mode={theme}
-      className={`pointer-events-none fixed inset-0 z-[5] overflow-hidden transition-opacity duration-300 ${
-        theme === 'light' ? 'opacity-35' : 'opacity-50'
+      className={`pointer-events-none fixed inset-0 z-[35] overflow-hidden transition-opacity duration-300 ${
+        theme === 'light' ? 'opacity-65' : 'opacity-80'
       }`}
     >
-      <Suspense fallback={null}>
-        <NewYearFireworks3D
-          ref={fireworksRef}
-          mode="ambient"
-          themeMode={theme}
-          onWebGLError={() => setWebglUnavailable(true)}
-        />
-      </Suspense>
+      {!gpuReady && <NewYearFireworksFallback ref={fallbackRef} mode="ambient" light={theme === 'light'} />}
+      {!webglUnavailable && (
+        <Suspense fallback={null}>
+          <NewYearFireworks3D
+            ref={fireworksRef}
+            mode="ambient"
+            themeMode={theme}
+            onReady={() => setGpuReady(true)}
+            onWebGLError={() => { setGpuReady(false); setWebglUnavailable(true); }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

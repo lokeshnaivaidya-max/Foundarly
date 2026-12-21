@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNewYearTheme } from '@/contexts/NewYearThemeContext';
+import NewYearFireworksFallback from '@/components/NewYearFireworksFallback';
 import type { NewYearFireworks3DHandle } from '@/components/NewYearFireworks3D';
 import { CELEBRATION_PHASE_TIMINGS, createInteractionThrottler } from '@/utils/fireworksEngine';
 
@@ -14,6 +15,8 @@ const GALA_EASE = [0.16, 1, 0.3, 1] as const;
 export default function NewYearCelebrationOverlay() {
   const { isNewYearActive, isCelebrationVisible, dismissCelebration } = useNewYearTheme();
   const fireworksRef = useRef<NewYearFireworks3DHandle>(null);
+  const fallbackRef = useRef<NewYearFireworks3DHandle>(null);
+  const [gpuReady, setGpuReady] = useState(false);
 
   const [reducedMotion, setReducedMotion] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -29,8 +32,8 @@ export default function NewYearCelebrationOverlay() {
   const moveThrottler = useMemo(
     () =>
       createInteractionThrottler({
-        minIntervalMs: 220,
-        minDistancePx: 55,
+        minIntervalMs: 160,
+        minDistancePx: 42,
       }),
     []
   );
@@ -47,8 +50,9 @@ export default function NewYearCelebrationOverlay() {
   // Paint the card first; optional 3D starts after the browser has had time to show it.
   useEffect(() => {
     setEnhancementReady(false);
+    setGpuReady(false);
     if (!isNewYearActive || !isCelebrationVisible || reducedMotion) return;
-    const timer = window.setTimeout(() => setEnhancementReady(true), 650);
+    const timer = window.setTimeout(() => setEnhancementReady(true), 120);
     return () => window.clearTimeout(timer);
   }, [isNewYearActive, isCelebrationVisible, reducedMotion]);
 
@@ -81,7 +85,7 @@ export default function NewYearCelebrationOverlay() {
     const exitTimer = window.setTimeout(() => {
       setPhase('main-website');
       if (!useReducedSeq) {
-        fireworksRef.current?.triggerFinaleSalvo();
+        (fallbackRef.current ?? fireworksRef.current)?.triggerFinaleSalvo();
       }
     }, fireworksMs + greetingMs);
 
@@ -98,15 +102,14 @@ export default function NewYearCelebrationOverlay() {
 
   const fireAtPoint = useCallback(
     (clientX: number, clientY: number, isExplicitPress: boolean) => {
-      if (reducedMotion || webglUnavailable) {
-        setBurstCount((c) => c + 1);
-        setLaunchCount((c) => c + 1);
-        return;
-      }
+      if (reducedMotion) return;
+      const engine = gpuReady ? fireworksRef.current : fallbackRef.current;
+      if (!engine) return;
+      if (!gpuReady) { setBurstCount(c => c+1); setLaunchCount(c => c+1); }
       if (isExplicitPress) {
         moveThrottler.recordExplicitBurst(clientX, clientY, performance.now());
-        fireworksRef.current?.burstAtScreenPoint(clientX, clientY, 1.5);
-        fireworksRef.current?.launchAtScreenPoint(
+        engine.burstAtScreenPoint(clientX, clientY, 1.5);
+        engine.launchAtScreenPoint(
           clientX + (Math.random() - 0.5) * 90,
           Math.max(80, clientY - 40),
           { scale: 1.28 }
@@ -114,16 +117,16 @@ export default function NewYearCelebrationOverlay() {
       } else {
         moveBurstToggleRef.current = !moveBurstToggleRef.current;
         if (moveBurstToggleRef.current) {
-          fireworksRef.current?.burstAtScreenPoint(clientX, clientY, 1.24);
+          engine.burstAtScreenPoint(clientX, clientY, 1.24);
         } else {
-          fireworksRef.current?.launchAtScreenPoint(clientX, clientY, {
+          engine.launchAtScreenPoint(clientX, clientY, {
             instant: false,
             scale: 1.2,
           });
         }
       }
     },
-    [reducedMotion, webglUnavailable, moveThrottler]
+    [reducedMotion, gpuReady, moveThrottler]
   );
 
   const handleStagePointerDown = useCallback(
@@ -146,7 +149,8 @@ export default function NewYearCelebrationOverlay() {
     return null;
   }
 
-  const useStaticFallback = reducedMotion || webglUnavailable;
+  const useStaticFallback = reducedMotion;
+  const showWebGL = !reducedMotion && !webglUnavailable && enhancementReady;
   const isExiting = phase === 'main-website';
 
   return (
@@ -156,31 +160,33 @@ export default function NewYearCelebrationOverlay() {
       data-phase={phase}
       data-burst-count={burstCount}
       data-launch-count={launchCount}
-      data-webgl={useStaticFallback ? 'false' : 'true'}
+      data-webgl={gpuReady ? 'true' : 'false'}
       role="dialog"
       aria-modal="true"
-      aria-label={phase === 'fireworks' ? 'New Year 2027 Fireworks Show' : 'Happy New Year 2027'}
+      aria-label={phase === 'fireworks' ? 'New Year 2027 Fireworks Show' : 'HAPPY NEW YEAR 2027'}
       onPointerDown={handleStagePointerDown}
       onPointerMove={handleStagePointerMove}
       initial={{ opacity: 1 }}
       animate={{ opacity: isExiting ? 0 : 1 }}
       transition={{ duration: isExiting ? (reducedMotion ? 0.15 : 0.46) : 0.2, ease: GALA_EASE }}
       style={{ touchAction: 'none' }}
-      className="newyear-midnight-stage fixed inset-0 z-[80] overflow-hidden bg-[#070906] text-[#F8F0DB] select-none"
+      className="newyear-midnight-stage fixed inset-0 z-[80] overflow-hidden bg-[#080b2c] text-white select-none"
     >
       {/* Lightweight atmospheric backdrop is always visible, even before the GPU module is loaded. */}
       <div aria-hidden="true" className="newyear-midnight-atmosphere" />
-      {!useStaticFallback && enhancementReady && (
+      {!useStaticFallback && !gpuReady && <NewYearFireworksFallback ref={fallbackRef} mode="celebration" />}
+      {showWebGL && (
         <div className="pointer-events-none absolute inset-0 z-0">
           <Suspense fallback={null}>
             <NewYearFireworks3D
               ref={fireworksRef}
               mode="celebration"
               themeMode="dark"
-              softenCadence={phase === 'new-year-greeting'}
+              softenCadence={false}
               onBurst={setBurstCount}
               onLaunch={setLaunchCount}
-              onWebGLError={() => setWebglUnavailable(true)}
+              onReady={() => setGpuReady(true)}
+              onWebGLError={() => { setGpuReady(false); setWebglUnavailable(true); }}
             />
           </Suspense>
         </div>
@@ -197,34 +203,35 @@ export default function NewYearCelebrationOverlay() {
             transition={{ duration: reducedMotion ? 0.12 : 0.42, ease: GALA_EASE }}
             className="newyear-greeting-layout"
           >
-            <div className="newyear-greeting-card">
-              <div aria-hidden="true" className="newyear-card-light" />
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                transition={{ duration: 0.4, delay: 0.06 }}
-                className="newyear-wordmark"
-              >foundarly</motion.div>
-              <p className="newyear-greeting-label">HAPPY NEW YEAR</p>
+            <div className="newyear-wish-scene">
+              <motion.p
+                className="newyear-greeting-label"
+                initial={{ opacity: 0, y: 15 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.45, ease: GALA_EASE }}
+              >Happy New Year!</motion.p>
               <h1 aria-label="2027" className="newyear-display-year">
                 {'2027'.split('').map((digit, i) => (
-                  <span key={i} className="newyear-digit-mask" aria-hidden="true">
-                    <motion.span
-                      initial={{ y: reducedMotion ? 0 : '105%', opacity: 0 }}
-                      animate={{ y: 0, opacity: 1 }}
-                      transition={{ duration: reducedMotion ? 0.1 : 0.7, delay: reducedMotion ? 0 : i * 0.065, ease: GALA_EASE }}
-                      className="newyear-digit"
-                    >{digit}</motion.span>
-                  </span>
+                  <motion.span key={i} aria-hidden="true" data-digit={digit}
+                    className="newyear-digit"
+                    initial={{ opacity: 0, y: reducedMotion ? 0 : 34, rotateX: reducedMotion ? 0 : -80, scale: .86 }}
+                    animate={{ opacity: 1, y: 0, rotateX: 0, scale: 1 }}
+                    transition={{ duration: reducedMotion ? .1 : .68, delay: reducedMotion ? 0 : i*.055, ease: GALA_EASE }}
+                  >{digit}</motion.span>
                 ))}
               </h1>
-              <div aria-hidden="true" className="newyear-greeting-rule" />
               <motion.p
-                initial={{ opacity: 0, y: reducedMotion ? 0 : 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.42, delay: reducedMotion ? 0 : 0.45, ease: GALA_EASE }}
                 className="newyear-greeting-message"
-              >Here’s to a year of bold beginnings.</motion.p>
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: .4, delay: .35, ease: GALA_EASE }}
+              >May 2027 bring you new opportunities, bigger dreams and extraordinary success.</motion.p>
+              <motion.div
+                className="newyear-wordmark"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ duration: .45, delay: .5 }}
+              >Foundarly</motion.div>
             </div>
           </motion.div>
         )}

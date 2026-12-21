@@ -36,21 +36,21 @@ export const CELEBRATION_PHASE_TIMINGS = {
 } as const;
 
 export const FIREWORK_PALETTES: readonly FireworkPalette[] = [
-  { name: 'champagne-gold', primaryHex: 0xf3d77e, secondaryHex: 0xc9962e, trailHex: 0xffdd91, flashHex: 0xfff3cf },
+  { name: 'glacier-blue', primaryHex: 0xa5d8ff, secondaryHex: 0x579ee0, trailHex: 0xc3e5ff, flashHex: 0xe9f6ff },
   { name: 'platinum-silver', primaryHex: 0xeef3f6, secondaryHex: 0xa0aab8, trailHex: 0xd7dce0, flashHex: 0xffffff },
-  { name: 'warm-gold', primaryHex: 0xffcf61, secondaryHex: 0xd4af37, trailHex: 0xffe6ad, flashHex: 0xfff1c8 },
-  { name: 'ivory-white', primaryHex: 0xfff8e8, secondaryHex: 0xe2c98a, trailHex: 0xffe5b2, flashHex: 0xffffff },
-  { name: 'brushed-silver', primaryHex: 0xcbd0d5, secondaryHex: 0x8f9ba8, trailHex: 0xe5e7e8, flashHex: 0xf4f4f4 },
-  { name: 'copper-gold', primaryHex: 0xffc377, secondaryHex: 0xa87529, trailHex: 0xf5d197, flashHex: 0xffe4b5 },
-  { name: 'starlight', primaryHex: 0xffffff, secondaryHex: 0xd2b875, trailHex: 0xffedbd, flashHex: 0xffffff },
+  { name: 'cranberry', primaryHex: 0xff8098, secondaryHex: 0xc04363, trailHex: 0xffa5b7, flashHex: 0xffe0e6 },
+  { name: 'evergreen', primaryHex: 0x8cddba, secondaryHex: 0x42a48c, trailHex: 0xb8f5da, flashHex: 0xe4fff3 },
+  { name: 'ice-white', primaryHex: 0xffffff, secondaryHex: 0xc8e2f5, trailHex: 0xe7f4ff, flashHex: 0xffffff },
+  { name: 'sky-blue', primaryHex: 0x6cc4f0, secondaryHex: 0x427ead, trailHex: 0xb2dbf6, flashHex: 0xf0f9ff },
+  { name: 'sea-glass', primaryHex: 0xb5f3ee, secondaryHex: 0x66c9c5, trailHex: 0xd4faf8, flashHex: 0xffffff },
 ] as const;
 
-/** Deeper pigment-toned palettes for crisp visibility over light ivory surfaces */
+/** Pigment-toned fireworks remain visible over frosted white surfaces. */
 export const LIGHT_MODE_FIREWORK_PALETTES: readonly FireworkPalette[] = [
-  { name: 'burnished-gold', primaryHex: 0x996b16, secondaryHex: 0xbd912d, trailHex: 0xa97a22, flashHex: 0xdcc489 },
+  { name: 'slate-blue', primaryHex: 0x365f87, secondaryHex: 0x6e9bbf, trailHex: 0x3e78a2, flashHex: 0xb9d8ee },
   { name: 'slate-silver', primaryHex: 0x545f70, secondaryHex: 0x89929d, trailHex: 0x77808a, flashHex: 0xbac1ca },
-  { name: 'antique-gold', primaryHex: 0xab7e21, secondaryHex: 0x785516, trailHex: 0xb78b2d, flashHex: 0xdac38d },
-  { name: 'charcoal-silver', primaryHex: 0x40454e, secondaryHex: 0x838a92, trailHex: 0x626974, flashHex: 0xb0b8c0 },
+  { name: 'cranberry', primaryHex: 0xad304f, secondaryHex: 0xc65d70, trailHex: 0xbe4d63, flashHex: 0xf1c5ce },
+  { name: 'pine-green', primaryHex: 0x287461, secondaryHex: 0x559b89, trailHex: 0x408d7c, flashHex: 0xc0e5d9 },
 ] as const;
 
 export const CORE_FIREWORK_PATTERNS: readonly FireworkPattern[] = [
@@ -402,12 +402,12 @@ export function createOpeningSalvoPlan(): SalvoShellPlan[] {
 }
 
 /**
- * Wave 4 — Grand Midnight Finale: multi-tiered synchronized wall of gold, champagne,
+ * Wave 4 — Grand Midnight Finale: multi-tiered synchronized wall of icy blue,
  * silver, deep crimson, and subtle emerald crowns spanning the entire horizon.
  */
 export function createFinaleSalvoPlan(baseDelaySec: number = 0): SalvoShellPlan[] {
   return [
-    // Tier 1: Flanking golden & silver willow curtains
+    // Tier 1: Flanking blue & silver willow curtains
     { delaySec: baseDelaySec + 0.0, launchX: -19.0, targetX: -17.2, targetY: 5.6, targetZ: -2.8, pattern: 'willow', paletteIndex: 0, scale: 1.58 },
     { delaySec: baseDelaySec + 0.04, launchX: 19.0, targetX: 17.2, targetY: 5.8, targetZ: -2.8, pattern: 'willow', paletteIndex: 1, scale: 1.58 },
     { delaySec: baseDelaySec + 0.1, launchX: -12.8, targetX: -11.6, targetY: 7.4, targetZ: -2.2, pattern: 'double_ring', paletteIndex: 2, scale: 1.54 },
@@ -425,10 +425,11 @@ export function createFinaleSalvoPlan(baseDelaySec: number = 0): SalvoShellPlan[
     { delaySec: baseDelaySec + 0.82, launchX: -3.4, targetX: -3.0, targetY: 7.8, targetZ: -1.3, pattern: 'chrysanthemum', paletteIndex: 4, scale: 1.68 },
     { delaySec: baseDelaySec + 0.86, launchX: 3.4, targetX: 3.0, targetY: 7.8, targetZ: -1.3, pattern: 'chrysanthemum', paletteIndex: 3, scale: 1.68 },
 
-    // Crown Burst: monumental center gold brocade + wide flanking ring echoes
+    // Crown Burst: monumental center white brocade + wide flanking ring echoes
     { delaySec: baseDelaySec + 1.05, launchX: 0.0, targetX: 0.0, targetY: 6.9, targetZ: -0.7, pattern: 'brocade', paletteIndex: 4, scale: 1.88 },
     { delaySec: baseDelaySec + 1.18, launchX: -16.4, targetX: -15.0, targetY: 6.8, targetZ: -2.4, pattern: 'ring', paletteIndex: 0, scale: 1.5 },
     { delaySec: baseDelaySec + 1.22, launchX: 16.4, targetX: 15.0, targetY: 6.8, targetZ: -2.4, pattern: 'ring', paletteIndex: 1, scale: 1.5 },
     { delaySec: baseDelaySec + 1.38, launchX: 0.0, targetX: 0.0, targetY: 4.5, targetZ: -1.9, pattern: 'willow', paletteIndex: 0, scale: 1.66 },
   ];
 }
+

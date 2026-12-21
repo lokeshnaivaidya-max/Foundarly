@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useState, ReactNode } from 'react';
 import { settingsService } from '@/services/settings';
 import { secureLog } from '@/utils/security';
 
@@ -12,6 +12,8 @@ interface ThemeContextType {
   setGlobalTheme?: (theme: Theme) => Promise<void>;
   /** Re-applies the current user theme to the DOM (used when temporary themes deactivate) */
   reapplyTheme: () => void;
+  /** Temporary in-memory choice; leaves the saved normal theme untouched. */
+  setSeasonalThemeActive: (active: boolean) => void;
   loading: boolean;
 }
 
@@ -20,7 +22,7 @@ const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 const LOCAL_STORAGE_KEY = 'foundarly_theme';
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setThemeState] = useState<Theme>(() => {
+  const [normalTheme, setThemeState] = useState<Theme>(() => {
     // 1. Initial fast synchronous read from client storage to avoid flash of wrong theme
     if (typeof window !== 'undefined') {
       try {
@@ -36,10 +38,19 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   });
 
   const [loading, setLoading] = useState(false);
+  const [seasonalActive, setSeasonalThemeActive] = useState(false);
+  const [seasonalTheme, setSeasonalTheme] = useState<Theme>('light');
+  const theme = seasonalActive ? seasonalTheme : normalTheme;
+
+  useLayoutEffect(() => {
+    applyTheme(theme);
+  }, [theme]);
 
   useEffect(() => {
-    // Apply initial theme immediately to DOM
-    applyTheme(theme);
+    if (!seasonalActive) setSeasonalTheme('light');
+  }, [seasonalActive]);
+
+  useEffect(() => {
     initializeTheme();
   }, []);
 
@@ -51,7 +62,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       const stored = localStorage.getItem(LOCAL_STORAGE_KEY);
       if (stored === 'dark' || stored === 'light') {
         setThemeState(stored);
-        applyTheme(stored);
         return;
       }
     } catch {
@@ -65,7 +75,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       if (themeSetting?.setting_value === 'dark' || themeSetting?.setting_value === 'light') {
         const defaultTheme = themeSetting.setting_value as Theme;
         setThemeState(defaultTheme);
-        applyTheme(defaultTheme);
       }
     } catch {
       // Safe fallback: default light theme
@@ -77,6 +86,15 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
    * Does NOT make unauthorized mutations to global database settings.
    */
   const setTheme = (newTheme: Theme) => {
+    if (seasonalActive) {
+      setSeasonalTheme(newTheme);
+      applyTheme(newTheme);
+      return;
+    }
+    saveNormalTheme(newTheme);
+  };
+
+  const saveNormalTheme = (newTheme: Theme) => {
     setThemeState(newTheme);
     applyTheme(newTheme);
 
@@ -91,7 +109,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
    * Privileged: Updates the platform default theme in site_settings (Admin Settings portal only)
    */
   const setGlobalTheme = async (newTheme: Theme) => {
-    setTheme(newTheme);
+    saveNormalTheme(newTheme);
+    if (seasonalActive) setSeasonalTheme(newTheme);
     try {
       await settingsService.upsert('site_theme', newTheme);
     } catch (error) {
@@ -177,7 +196,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <ThemeContext.Provider value={{ theme, setTheme, setGlobalTheme, reapplyTheme, loading }}>
+    <ThemeContext.Provider value={{ theme, setTheme, setGlobalTheme, reapplyTheme, setSeasonalThemeActive, loading }}>
       {children}
     </ThemeContext.Provider>
   );
@@ -190,3 +209,4 @@ export function useTheme() {
   }
   return context;
 }
+

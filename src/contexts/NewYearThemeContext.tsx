@@ -101,7 +101,7 @@ export function NewYearThemeProvider({
 }) {
   const location = useLocation();
   const navigate = useNavigate();
-  const { reapplyTheme } = useTheme();
+  const { reapplyTheme, setSeasonalThemeActive } = useTheme();
 
   const computeState = useCallback(
     (searchOverride?: string, nowOverride?: Date) => {
@@ -177,6 +177,12 @@ export function NewYearThemeProvider({
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
     };
   }, [clock, computeState]);
+
+  // Default to the bright seasonal theme; the normal saved preference is restored on exit.
+  useLayoutEffect(() => {
+    setSeasonalThemeActive(state.isActive);
+    return () => setSeasonalThemeActive(false);
+  }, [state.isActive, setSeasonalThemeActive]);
 
   // Apply or cleanly remove the temporary New Year visual theme layer while preserving light/dark choice
   useLayoutEffect(() => {
@@ -303,3 +309,4 @@ export function useNewYearTheme(): NewYearThemeContextValue {
   }
   return ctx;
 }
+

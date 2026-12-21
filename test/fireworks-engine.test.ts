@@ -87,12 +87,12 @@ describe('New Year 2027 3D Fireworks Engine', () => {
     assert.equal(tail.tz, -2.2);
   });
 
-  it('provides midnight champagne gold and silver fireworks', () => {
+  it('provides glacier blue, silver and festive accent fireworks', () => {
     assert.ok(FIREWORK_PALETTES.length >= 6);
-    assert.equal(FIREWORK_PALETTES[0].name, 'champagne-gold');
+    assert.equal(FIREWORK_PALETTES[0].name, 'glacier-blue');
     assert.equal(FIREWORK_PALETTES[1].name, 'platinum-silver');
-    assert.ok(FIREWORK_PALETTES.some(p => p.name === 'brushed-silver'));
-    assert.ok(FIREWORK_PALETTES.some(p => p.name === 'warm-gold'));
+    assert.ok(FIREWORK_PALETTES.some(p => p.name === 'ice-white'));
+    assert.ok(FIREWORK_PALETTES.some(p => p.name === 'cranberry'));
     assert.equal(new Set(FIREWORK_PALETTES.map(p=>p.primaryHex)).size, FIREWORK_PALETTES.length);
   });
 
@@ -128,3 +128,4 @@ describe('New Year 2027 3D Fireworks Engine', () => {
     assert.ok(hasLeft && hasRight && hasCenter);
   });
 });
+

@@ -4,7 +4,7 @@ import type { NewYearFireworks3DHandle } from '@/components/NewYearFireworks3D';
 /** Small, projected-particle fallback while WebGL loads or is unavailable. */
 type Props = { mode: 'celebration' | 'ambient'; light?: boolean };
 type Particle = { x:number; y:number; z:number; vx:number; vy:number; vz:number; life:number; max:number; hue:number };
-const COLORS = [44, 48, 39, 51, 43, 35];
+const COLORS = [204, 356, 198, 160, 210, 185];
 
 export default forwardRef<NewYearFireworks3DHandle, Props>(function NewYearFireworksFallback({ mode, light = false }, ref) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -41,7 +41,7 @@ export default forwardRef<NewYearFireworks3DHandle, Props>(function NewYearFirew
         const angle = i*2.39996323, z = 1-2*(i+.5)/count, radius = Math.sqrt(1-z*z);
         const v = speed*(.65+Math.random()*.35);
         const life = 1.05+Math.random()*.75;
-        particles.push({x,y,z:0,vx:Math.cos(angle)*radius*v,vy:Math.sin(angle)*radius*v,vz:z*.9,life,max:life,hue:i%4===0 ? 0 : hue});
+        particles.push({x,y,z:0,vx:Math.cos(angle)*radius*v,vy:Math.sin(angle)*radius*v,vz:z*.9,life,max:life,hue:i%4===0 ? -1 : hue});
       }
     };
     burstRef.current=burst;
@@ -80,10 +80,10 @@ export default forwardRef<NewYearFireworks3DHandle, Props>(function NewYearFirew
         const pos=project(p);
         if(p.life<=0) continue;
         const a=Math.pow(p.life/p.max,1.45)*(light ? .65 : .92);
-        ctx.strokeStyle='hsla('+p.hue+', '+(p.hue===0?0:86)+'%, '+(light?39:78)+'%, '+a+')';
+        ctx.strokeStyle='hsla('+p.hue+', '+(p.hue===-1?0:86)+'%, '+(light?39:78)+'%, '+a+')';
         ctx.lineWidth=Math.max(.7,1.4*pos.depth);
         ctx.beginPath();ctx.moveTo(prev.x,prev.y);ctx.lineTo(pos.x,pos.y);ctx.stroke();
-        ctx.fillStyle='hsla('+p.hue+', '+(p.hue===0?0:82)+'%, '+(light?37:93)+'%, '+a+')';
+        ctx.fillStyle='hsla('+p.hue+', '+(p.hue===-1?0:82)+'%, '+(light?37:93)+'%, '+a+')';
         ctx.beginPath();ctx.arc(pos.x,pos.y,Math.max(.55,pos.depth),0,Math.PI*2);ctx.fill();
       }
       particles=particles.filter(p=>p.life>0);
@@ -93,3 +93,4 @@ export default forwardRef<NewYearFireworks3DHandle, Props>(function NewYearFirew
   },[mode,light]);
   return <canvas ref={canvasRef} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" />;
 });
+

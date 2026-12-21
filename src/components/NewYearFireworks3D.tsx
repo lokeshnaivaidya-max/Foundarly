@@ -21,10 +21,12 @@ export interface NewYearFireworks3DHandle {
 export interface NewYearFireworks3DProps {
   /** 'celebration' runs full cinematic opening + finale; 'ambient' runs atmospheric site-wide interactive sky */
   mode?: 'celebration' | 'ambient';
-  /** Adapts blending & pigment palette when ambient sky sits over light ivory surfaces */
+  /** Adapts blending & pigment palette when ambient sky sits over frosted white surfaces */
   themeMode?: 'dark' | 'light';
   /** Reduces automatic salvo density while greeting text is displayed in Phase 2 */
   softenCadence?: boolean;
+  /** Shot progression controls the real 3D camera, without restarting WebGL. */
+  cinematicPhase?: 'fireworks' | 'new-year-greeting' | 'main-website';
   onBurst?: (totalBursts: number) => void;
   onLaunch?: (totalLaunches: number) => void;
   onWebGLError?: () => void;
@@ -121,13 +123,13 @@ const FIREWORK_FRAGMENT_SHADER = /* glsl */ `
     float intensity = core + halo;
 
     if (uLightMode > 0.5) {
-      // Un-darkened pigment alpha for NormalBlending over warm ivory (no black halo smudges)
+      // Un-darkened pigment alpha for NormalBlending over frosted white (no black halo smudges)
       float pigmentAlpha = clamp(intensity * vAlpha * (vKind > 0.5 ? 0.42 : 0.68), 0.0, 0.82);
       gl_FragColor = vec4(vColor, pigmentAlpha);
       return;
     }
 
-    vec3 richColor = mix(vColor, vec3(1.0, 0.97, 0.90), core * (vKind > 0.5 ? 0.14 : 0.26));
+    vec3 richColor = mix(vColor, vec3(0.91, 0.97, 1.0), core * (vKind > 0.5 ? 0.14 : 0.26));
     float alpha = clamp(intensity * vAlpha * (vKind > 0.5 ? 0.72 : 0.9), 0.0, 0.96);
     gl_FragColor = vec4(richColor * (core * 1.12 + halo * 0.82), alpha);
   }
@@ -181,10 +183,10 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
   varying vec2 vUv;
   void main() {
     vec2 uv = vUv;
-    vec3 sky = mix(vec3(.021,.018,.012), vec3(.004,.004,.004), smoothstep(.04,1.0,uv.y));
-    float purple = exp(-dot((uv-vec2(.19,.38))*vec2(2.3,2.8),(uv-vec2(.19,.38))*vec2(2.3,2.8)));
+    vec3 sky = mix(vec3(.044,.091,.145), vec3(.006,.016,.037), smoothstep(.04,1.0,uv.y));
+    float frost = exp(-dot((uv-vec2(.19,.38))*vec2(2.3,2.8),(uv-vec2(.19,.38))*vec2(2.3,2.8)));
     float blue = exp(-dot((uv-vec2(.83,.61))*vec2(2.5,3.0),(uv-vec2(.83,.61))*vec2(2.5,3.0)));
-    sky += vec3(.035,.025,.012)*purple + vec3(.015,.016,.018)*blue;
+    sky += vec3(.015,.034,.055)*frost + vec3(.014,.027,.043)*blue;
     for(int i=0;i<6;i++){
       vec2 d = (uv-uFlashPos[i])*vec2(1.6,1.0);
       float bloom = exp(-dot(d,d)*22.0) * uFlashStrength[i];
@@ -192,7 +194,7 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
     }
     float horizonY = (uv.y-.095)*22.0;
     float horizon = exp(-horizonY*horizonY);
-    sky += vec3(.052,.036,.014)*horizon*.45;
+    sky += vec3(.024,.052,.083)*horizon*.45;
     gl_FragColor=vec4(sky,1.0);
   }
 `;
@@ -214,7 +216,7 @@ function detectSoftwareWebGL(): boolean {
 
 export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFireworks3DProps>(
   function NewYearFireworks3D(
-    { mode = 'celebration', themeMode = 'dark', softenCadence = false, onBurst, onLaunch, onWebGLError, onReady, className = '' },
+    { mode = 'celebration', themeMode = 'dark', softenCadence = false, cinematicPhase = 'fireworks', onBurst, onLaunch, onWebGLError, onReady, className = '' },
     ref
   ) {
     const mountRef = useRef<HTMLDivElement>(null);
@@ -224,6 +226,8 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
     modeRef.current = mode;
     const softenRef = useRef(softenCadence);
     softenRef.current = softenCadence;
+    const shotRef = useRef(cinematicPhase);
+    shotRef.current = cinematicPhase;
     const isLightAmbient = mode === 'ambient' && themeMode === 'light';
 
     const apiRef = useRef<NewYearFireworks3DHandle | null>(null);
@@ -311,7 +315,7 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
       // 0. Celebration-only dynamic midnight sky dome & reflective water horizon plane
       const MAX_FLASH_SLOTS = 6;
       const flashPositions = Array.from({ length: MAX_FLASH_SLOTS }, () => new THREE.Vector2(0.5, 0.5));
-      const flashColors = Array.from({ length: MAX_FLASH_SLOTS }, () => new THREE.Vector3(1, 0.85, 0.5));
+      const flashColors = Array.from({ length: MAX_FLASH_SLOTS }, () => new THREE.Vector3(.78, .91, 1));
       const flashStrengths = new Float32Array(MAX_FLASH_SLOTS);
       let flashCursor = 0;
 
@@ -375,13 +379,13 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
         starPositions[i * 3 + 1] = (Math.random() - 0.35) * 58;
         starPositions[i * 3 + 2] = -12 - Math.random() * 48;
 
-        const isGoldDust = i % 3 === 0;
-        _scratchColor.setHex(isGoldDust ? 0xf7dca0 : 0xe2e8f0);
+        const isIceDust = i % 3 === 0;
+        _scratchColor.setHex(isIceDust ? 0xc0def7 : 0xe2e8f0);
         starColors[i * 3] = _scratchColor.r;
         starColors[i * 3 + 1] = _scratchColor.g;
         starColors[i * 3 + 2] = _scratchColor.b;
 
-        starSizes[i] = isGoldDust ? 1.5 + Math.random() * 2.0 : 0.85 + Math.random() * 1.45;
+        starSizes[i] = isIceDust ? 1.5 + Math.random() * 2.0 : 0.85 + Math.random() * 1.45;
         starPhases[i] = Math.random() * Math.PI * 2;
       }
 
@@ -537,19 +541,19 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
         streakPositions[v6 + 5] = tz;
 
         if (isLightAmbient) {
-          // Fade both head and tail smoothly toward warm ivory (#FFFDF5) so NormalBlending never leaves grey smudges
+          // Fade both head and tail smoothly toward frosted white so NormalBlending never leaves grey smudges
           if (intensity < 0.16) {
             clearStreak(slot);
             return;
           }
           const k = Math.max(0, Math.min(1, intensity));
           const tk = k * 0.28;
-          streakColors[v6] = r * k + 1.0 * (1 - k);
-          streakColors[v6 + 1] = g * k + 0.99 * (1 - k);
-          streakColors[v6 + 2] = b * k + 0.96 * (1 - k);
-          streakColors[v6 + 3] = r * tk + 1.0 * (1 - tk);
-          streakColors[v6 + 4] = g * tk + 0.99 * (1 - tk);
-          streakColors[v6 + 5] = b * tk + 0.96 * (1 - tk);
+          streakColors[v6] = r * k + 0.97 * (1 - k);
+          streakColors[v6 + 1] = g * k + 0.985 * (1 - k);
+          streakColors[v6 + 2] = b * k + 1.0 * (1 - k);
+          streakColors[v6 + 3] = r * tk + 0.97 * (1 - tk);
+          streakColors[v6 + 4] = g * tk + 0.985 * (1 - tk);
+          streakColors[v6 + 5] = b * tk + 1.0 * (1 - tk);
         } else {
           streakColors[v6] = Math.min(1, r * intensity * 1.15);
           streakColors[v6 + 1] = Math.min(1, g * intensity * 1.15);
@@ -768,7 +772,7 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
           }
         }
 
-        // Inner champagne gold core crown
+        // Inner ice-white core crown
         const coreCount = isCelebration ? 16 : 6;
         for (let i = 0; i < coreCount; i++) {
           const theta = Math.random() * Math.PI * 2;
@@ -781,9 +785,9 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
             Math.sin(phi) * Math.cos(theta) * speed,
             Math.cos(phi) * speed,
             Math.sin(phi) * Math.sin(theta) * speed,
+            0.84,
+            0.94,
             1.0,
-            0.91,
-            0.66,
             1.5 * scale,
             0.98 + Math.random() * 0.38,
             0.935,
@@ -1057,7 +1061,7 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
           r.y = r.startY + (r.targetY - r.startY) * easeOut;
           r.z = r.startZ + (r.targetZ - r.startZ) * easeOut;
 
-          // Bright rising comet head + golden sizzling tail
+          // Bright rising comet head + silver-blue sizzling tail
           r.trailTimer -= dt;
           if (r.trailTimer <= 0) {
             r.trailTimer = 0.016;
@@ -1071,9 +1075,9 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
               (Math.random() - 0.5) * 0.85,
               -1.6 - Math.random() * 1.4,
               (Math.random() - 0.5) * 0.7,
-              1.0,
+              0.74,
               0.9,
-              0.56,
+              1.0,
               2.3,
               0.42,
               0.92,
@@ -1092,9 +1096,9 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
               vx * 0.08,
               vy * 0.08,
               vz * 0.08,
-              1.0,
+              0.9,
               0.96,
-              0.84,
+              1.0,
               3.2,
               0.09,
               0.96,
@@ -1210,9 +1214,9 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
                 pVel[i3] * 0.12 + (Math.random() - 0.5) * 0.3,
                 pVel[i3 + 1] * 0.12 - 0.4,
                 pVel[i3 + 2] * 0.12,
-                0.98,
-                0.86,
-                0.54,
+                0.78,
+                0.91,
+                1.0,
                 1.15,
                 0.34,
                 0.9,
@@ -1225,6 +1229,14 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
           }
         }
 
+        // Camera dollies slowly through the opening fireworks and accelerates at the match-cut.
+        // Keep the ambient site camera stable so pointer interactions stay predictable.
+        if (isCelebration) {
+          const shot = shotRef.current;
+          const targetZ = shot === 'main-website' ? 18.2 : shot === 'new-year-greeting' ? 23.2 : 25;
+          const speed = shot === 'main-website' ? 5.7 : 1.35;
+          camera.position.z += (targetZ - camera.position.z) * (1 - Math.exp(-dt * speed));
+        }
         // Gentle atmospheric camera sway & decay dynamic sky burst illumination
         camera.position.x += (Math.sin(elapsedTotal * .36) * .35 + pointerX * (isCelebration ? .65 : .22) - camera.position.x) * .055;
         camera.position.y += (1.5 - pointerY * (isCelebration ? .38 : .12) - camera.position.y) * .055;
@@ -1297,3 +1309,4 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
 );
 
 export default NewYearFireworks3D;
+

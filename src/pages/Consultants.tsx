@@ -322,7 +322,7 @@ export default function ConsultantsPage() {
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [searchQuery, setSearchQuery] = useState("");
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
-  const { isNewYearActive, replayCelebration } = useNewYearTheme();
+  const { isNewYearActive, isCelebrationVisible, replayCelebration } = useNewYearTheme();
   const containerRef = useRef<HTMLDivElement>(null);
   const mouseX = useMotionValue(0);
   const mouseY = useMotionValue(0);
@@ -416,18 +416,18 @@ export default function ConsultantsPage() {
 
       {/* ── Midnight Celebration hero (real app routes and consultant search remain intact) ── */}
       {isNewYearActive ? (
-        <section className="midnight-hero" aria-label="Foundarly New Year 2027">
+        <section className={`midnight-hero ${isCelebrationVisible ? "midnight-hero--intro" : ""}`} aria-label="Foundarly New Year 2027">
           <GarlandCorner position="top-left" size="hero" className="midnight-hero-garland opacity-95" />
           <GarlandCorner position="top-right" size="hero" className="midnight-hero-garland opacity-95" />
           <div className="midnight-hero-grid">
             <div className="midnight-hero-copy">
-              <p className="midnight-overline">New beginnings. New possibilities.</p>
+              <p className="midnight-overline">Happy New Year 2027</p>
               <h1>Explore Verified <span className="midnight-metal">Consultants.</span></h1>
               <p className="midnight-description">Start the year with guidance that moves your business forward. Direct 1-on-1 access to vetted leaders across 29 business sectors.</p>
               <div className="midnight-hero-actions">
                 <a href="#midnight-experts" className="midnight-primary">Find your expert <span aria-hidden="true">↗</span></a>
                 <button type="button" onClick={replayCelebration} className="midnight-secondary">
-                  <span aria-hidden="true">▷</span> Replay 2027 Fireworks Show
+                  <span aria-hidden="true">↻</span> Replay celebration
                 </button>
               </div>
               <div className="midnight-booking-link">
@@ -818,3 +818,4 @@ export default function ConsultantsPage() {
     </div>
   );
 }
+

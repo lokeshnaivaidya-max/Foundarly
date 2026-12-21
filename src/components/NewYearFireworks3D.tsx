@@ -127,7 +127,7 @@ const FIREWORK_FRAGMENT_SHADER = /* glsl */ `
       return;
     }
 
-    vec3 richColor = mix(vColor, vec3(1.0, 0.96, 1.0), core * (vKind > 0.5 ? 0.14 : 0.26));
+    vec3 richColor = mix(vColor, vec3(1.0, 0.97, 0.90), core * (vKind > 0.5 ? 0.14 : 0.26));
     float alpha = clamp(intensity * vAlpha * (vKind > 0.5 ? 0.72 : 0.9), 0.0, 0.96);
     gl_FragColor = vec4(richColor * (core * 1.12 + halo * 0.82), alpha);
   }
@@ -181,10 +181,10 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
   varying vec2 vUv;
   void main() {
     vec2 uv = vUv;
-    vec3 sky = mix(vec3(.026,.013,.12), vec3(.004,.008,.046), smoothstep(.04,1.0,uv.y));
+    vec3 sky = mix(vec3(.021,.018,.012), vec3(.004,.004,.004), smoothstep(.04,1.0,uv.y));
     float purple = exp(-dot((uv-vec2(.19,.38))*vec2(2.3,2.8),(uv-vec2(.19,.38))*vec2(2.3,2.8)));
     float blue = exp(-dot((uv-vec2(.83,.61))*vec2(2.5,3.0),(uv-vec2(.83,.61))*vec2(2.5,3.0)));
-    sky += vec3(.095,.013,.16)*purple + vec3(.005,.045,.18)*blue;
+    sky += vec3(.035,.025,.012)*purple + vec3(.015,.016,.018)*blue;
     for(int i=0;i<6;i++){
       vec2 d = (uv-uFlashPos[i])*vec2(1.6,1.0);
       float bloom = exp(-dot(d,d)*22.0) * uFlashStrength[i];
@@ -192,7 +192,7 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
     }
     float horizonY = (uv.y-.095)*22.0;
     float horizon = exp(-horizonY*horizonY);
-    sky += vec3(.07,.018,.12)*horizon*.45;
+    sky += vec3(.052,.036,.014)*horizon*.45;
     gl_FragColor=vec4(sky,1.0);
   }
 `;

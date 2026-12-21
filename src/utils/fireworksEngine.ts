@@ -24,10 +24,10 @@ export interface FireworkPalette {
 }
 
 export const CELEBRATION_PHASE_TIMINGS = {
-  /** Brief opening visual, a 3.5 second greeting, then direct site reveal (4.5s total). */
+  /** Brief opening visual, a 3.5 second greeting, then direct site reveal (4.4s total). */
   fireworksFinaleAtSec: 2.8,
-  fireworksToGreetingMs: 450,
-  greetingDurationMs: 3500,
+  fireworksToGreetingMs: 400,
+  greetingDurationMs: 3450,
   exitBurstMs: 550,
   /** Reduced motion: a readable 3.2s greeting, with no prolonged animated sequence. */
   reducedFireworksMs: 150,
@@ -36,22 +36,21 @@ export const CELEBRATION_PHASE_TIMINGS = {
 } as const;
 
 export const FIREWORK_PALETTES: readonly FireworkPalette[] = [
-  { name: 'sunburst-gold', primaryHex: 0xffd85a, secondaryHex: 0xff8d34, trailHex: 0xffe0a5, flashHex: 0xfff3b4 },
-  { name: 'electric-cyan', primaryHex: 0x44eaff, secondaryHex: 0x3e85ff, trailHex: 0x84edff, flashHex: 0xa2f7ff },
-  { name: 'electric-magenta', primaryHex: 0xff48bc, secondaryHex: 0xa52bff, trailHex: 0xff8ade, flashHex: 0xff9bea },
-  { name: 'ultraviolet', primaryHex: 0xb77bff, secondaryHex: 0x683aff, trailHex: 0xd3a2ff, flashHex: 0xe4b6ff },
-  { name: 'laser-cyan', primaryHex: 0x35f4e6, secondaryHex: 0x1f8fff, trailHex: 0x91fff5, flashHex: 0xe0ffff },
-  { name: 'fire-orange', primaryHex: 0xff9152, secondaryHex: 0xff365d, trailHex: 0xffb274, flashHex: 0xffb276 },
-  { name: 'royal-blue', primaryHex: 0x6895ff, secondaryHex: 0x853dff, trailHex: 0x9a9bff, flashHex: 0xb8bfff },
+  { name: 'champagne-gold', primaryHex: 0xf3d77e, secondaryHex: 0xc9962e, trailHex: 0xffdd91, flashHex: 0xfff3cf },
+  { name: 'platinum-silver', primaryHex: 0xeef3f6, secondaryHex: 0xa0aab8, trailHex: 0xd7dce0, flashHex: 0xffffff },
+  { name: 'warm-gold', primaryHex: 0xffcf61, secondaryHex: 0xd4af37, trailHex: 0xffe6ad, flashHex: 0xfff1c8 },
+  { name: 'ivory-white', primaryHex: 0xfff8e8, secondaryHex: 0xe2c98a, trailHex: 0xffe5b2, flashHex: 0xffffff },
+  { name: 'brushed-silver', primaryHex: 0xcbd0d5, secondaryHex: 0x8f9ba8, trailHex: 0xe5e7e8, flashHex: 0xf4f4f4 },
+  { name: 'copper-gold', primaryHex: 0xffc377, secondaryHex: 0xa87529, trailHex: 0xf5d197, flashHex: 0xffe4b5 },
+  { name: 'starlight', primaryHex: 0xffffff, secondaryHex: 0xd2b875, trailHex: 0xffedbd, flashHex: 0xffffff },
 ] as const;
 
 /** Deeper pigment-toned palettes for crisp visibility over light ivory surfaces */
 export const LIGHT_MODE_FIREWORK_PALETTES: readonly FireworkPalette[] = [
-  { name: 'violet', primaryHex: 0x6c24c7, secondaryHex: 0x9d39cf, trailHex: 0xa567dd, flashHex: 0xc49af3 },
-  { name: 'deep-cyan', primaryHex: 0x7eab, secondaryHex: 0x1764bd, trailHex: 0x169ac4, flashHex: 0x7fc5e4 },
-  { name: 'magenta', primaryHex: 0xc32185, secondaryHex: 0x8b1caa, trailHex: 0xdc6ac4, flashHex: 0xf2a0db },
-  { name: 'warm-orange', primaryHex: 0xce6418, secondaryHex: 0xb93c46, trailHex: 0xe18e58, flashHex: 0xf4b49c },
-  { name: 'cobalt', primaryHex: 0x3559d4, secondaryHex: 0x7336cd, trailHex: 0x7288ef, flashHex: 0xbbc3ff },
+  { name: 'burnished-gold', primaryHex: 0x996b16, secondaryHex: 0xbd912d, trailHex: 0xa97a22, flashHex: 0xdcc489 },
+  { name: 'slate-silver', primaryHex: 0x545f70, secondaryHex: 0x89929d, trailHex: 0x77808a, flashHex: 0xbac1ca },
+  { name: 'antique-gold', primaryHex: 0xab7e21, secondaryHex: 0x785516, trailHex: 0xb78b2d, flashHex: 0xdac38d },
+  { name: 'charcoal-silver', primaryHex: 0x40454e, secondaryHex: 0x838a92, trailHex: 0x626974, flashHex: 0xb0b8c0 },
 ] as const;
 
 export const CORE_FIREWORK_PATTERNS: readonly FireworkPattern[] = [

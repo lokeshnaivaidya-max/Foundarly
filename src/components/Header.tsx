@@ -132,6 +132,7 @@ export default function Header() {
     <header
       className={cn(
         "sticky top-0 left-0 right-0 z-50 transition-all duration-300 w-full border-b",
+        isNewYearActive && "midnight-header",
         scrolled
           ? "bg-background/90 backdrop-blur-xl border-border/70 shadow-lg shadow-black/5"
           : "bg-background/75 backdrop-blur-md border-border/40"
@@ -146,7 +147,9 @@ export default function Header() {
         >
           {/* Brand Logo */}
           <Link to="/" className="flex items-center gap-2 shrink-0 group">
-            {logoUrl ? (
+            {isNewYearActive ? (
+              <span className="midnight-brand"><span className="midnight-brand-mark" aria-hidden="true"><img src="/foundarly-logo.png?v=20261104" alt="" /></span>Foundarly</span>
+            ) : logoUrl ? (
               <img
                 src={logoUrl}
                 alt={logoText}

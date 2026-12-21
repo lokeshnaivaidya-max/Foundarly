@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNewYearTheme } from '@/contexts/NewYearThemeContext';
 import NewYearFireworksFallback from '@/components/NewYearFireworksFallback';
+import { GarlandCorner } from '@/components/ChristmasGarland';
 import type { NewYearFireworks3DHandle } from '@/components/NewYearFireworks3D';
 import { CELEBRATION_PHASE_TIMINGS, createInteractionThrottler } from '@/utils/fireworksEngine';
 
@@ -170,7 +171,7 @@ export default function NewYearCelebrationOverlay() {
       animate={{ opacity: isExiting ? 0 : 1 }}
       transition={{ duration: isExiting ? (reducedMotion ? 0.15 : 0.46) : 0.2, ease: GALA_EASE }}
       style={{ touchAction: 'none' }}
-      className="newyear-midnight-stage fixed inset-0 z-[80] overflow-hidden bg-[#080b2c] text-white select-none"
+      className="newyear-midnight-stage fixed inset-0 z-[80] overflow-hidden bg-[#070707] text-white select-none"
     >
       {/* Lightweight atmospheric backdrop is always visible, even before the GPU module is loaded. */}
       <div aria-hidden="true" className="newyear-midnight-atmosphere" />
@@ -192,6 +193,9 @@ export default function NewYearCelebrationOverlay() {
         </div>
       )}
       <div aria-hidden="true" className="newyear-midnight-vignette" />
+      <GarlandCorner position="top-left" size="hero" className="midnight-intro-garland" />
+      <GarlandCorner position="top-right" size="hero" className="midnight-intro-garland" />
+      {!reducedMotion && <motion.div aria-hidden="true" className="midnight-intro-progress" initial={{ scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ duration: (CELEBRATION_PHASE_TIMINGS.fireworksToGreetingMs + CELEBRATION_PHASE_TIMINGS.greetingDurationMs + CELEBRATION_PHASE_TIMINGS.exitBurstMs) / 1000, ease: 'linear' }} />}
       <AnimatePresence>
         {phase === 'new-year-greeting' && (
           <motion.div
@@ -204,12 +208,15 @@ export default function NewYearCelebrationOverlay() {
             className="newyear-greeting-layout"
           >
             <div className="newyear-wish-scene">
+              <motion.div className="newyear-wordmark" initial={{opacity:0,y:-8}} animate={{opacity:1,y:0}} transition={{duration:.4,ease:GALA_EASE}}>
+                <span className="midnight-brand"><span className="midnight-brand-mark" aria-hidden="true"><img src="/foundarly-logo.png?v=20261104" alt="" /></span>Foundarly</span>
+              </motion.div>
               <motion.p
                 className="newyear-greeting-label"
                 initial={{ opacity: 0, y: 15 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.45, ease: GALA_EASE }}
-              >Happy New Year!</motion.p>
+              >Happy New Year</motion.p>
               <h1 aria-label="2027" className="newyear-display-year">
                 {'2027'.split('').map((digit, i) => (
                   <motion.span key={i} aria-hidden="true" data-digit={digit}
@@ -225,13 +232,8 @@ export default function NewYearCelebrationOverlay() {
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: .4, delay: .35, ease: GALA_EASE }}
-              >May 2027 bring you new opportunities, bigger dreams and extraordinary success.</motion.p>
-              <motion.div
-                className="newyear-wordmark"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                transition={{ duration: .45, delay: .5 }}
-              >Foundarly</motion.div>
+              >Wishing you a year of growth, bold ideas and extraordinary success.</motion.p>
+              <motion.div aria-hidden="true" className="midnight-intro-rule" initial={{ scaleX: 0, opacity: 0 }} animate={{ scaleX: 1, opacity: 1 }} transition={{ duration: .65, delay: .55, ease: GALA_EASE }} />
             </div>
           </motion.div>
         )}

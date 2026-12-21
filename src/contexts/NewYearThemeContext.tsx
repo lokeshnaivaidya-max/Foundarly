@@ -32,6 +32,17 @@ interface NewYearThemeContextValue {
 const NewYearThemeContext = createContext<NewYearThemeContextValue | undefined>(undefined);
 
 const IS_DEV = Boolean(import.meta.env.DEV);
+
+// Isolated QA deployment: allow the full New Year experience before January 1.
+// Never enable this override on the production custom domain or main deployment.
+const IS_NEW_YEAR_BRANCH_PREVIEW =
+  typeof window !== 'undefined' &&
+  (window.location.hostname === 'localhost' ||
+    window.location.hostname === '127.0.0.1' ||
+    (window.location.hostname.endsWith('.vercel.app') &&
+      ((import.meta.env.VITE_VERCEL_ENV === 'preview' &&
+        import.meta.env.VITE_VERCEL_GIT_COMMIT_REF === 'new-year-2027-theme') ||
+        window.location.hostname.includes('-git-new-year-2027-theme-'))));
 const defaultClock = () => new Date();
 const NEW_YEAR_ENTERED_STORAGE_KEY = 'foundarly_newyear2027_entered';
 
@@ -108,12 +119,16 @@ export function NewYearThemeProvider({
         }
       }
 
-      return resolveNewYearThemeState({
+      const resolved = resolveNewYearThemeState({
         now: nowOverride ?? clock(),
         isDev: IS_DEV,
         search,
         storedPreview: readStoredDevPreview(),
       });
+
+      return IS_NEW_YEAR_BRANCH_PREVIEW
+        ? { ...resolved, isActive: true, isPreviewActive: true }
+        : resolved;
     },
     [clock]
   );

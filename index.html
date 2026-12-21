@@ -20,7 +20,9 @@
             h.slice(-8) === '.run.app' ||
             h.includes('googleusercontent.com') ||
             h.includes('aistudio') ||
-            h.includes('webcontainer')
+            h.includes('webcontainer') ||
+            // This branch is an isolated New Year QA preview; keep deployment URLs here.
+            (h.slice(-11) === '.vercel.app' && h !== 'foundarly-delta.vercel.app')
           ) {
             return;
           }

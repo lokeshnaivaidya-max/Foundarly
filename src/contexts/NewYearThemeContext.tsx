@@ -40,9 +40,7 @@ const IS_NEW_YEAR_BRANCH_PREVIEW =
   (window.location.hostname === 'localhost' ||
     window.location.hostname === '127.0.0.1' ||
     (window.location.hostname.endsWith('.vercel.app') &&
-      ((import.meta.env.VITE_VERCEL_ENV === 'preview' &&
-        import.meta.env.VITE_VERCEL_GIT_COMMIT_REF === 'new-year-2027-theme') ||
-        window.location.hostname.includes('-git-new-year-2027-theme-'))));
+      window.location.hostname !== 'foundarly-delta.vercel.app'));
 const defaultClock = () => new Date();
 const NEW_YEAR_ENTERED_STORAGE_KEY = 'foundarly_newyear2027_entered';
 
@@ -144,7 +142,7 @@ export function NewYearThemeProvider({
     const params = new URLSearchParams(location.search);
     if (params.get('autostart') === '1') {
       setCelebrationEntered(true);
-    } else if (IS_DEV && parseNewYearPreviewParam(location.search) === true) {
+    } else if ((IS_DEV || IS_NEW_YEAR_BRANCH_PREVIEW) && parseNewYearPreviewParam(location.search) === true) {
       // Fresh preview link opens the full 3D celebration unless autostart=1 is specified
       writeCelebrationEntered(false);
       setCelebrationEntered(false);

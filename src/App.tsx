@@ -115,7 +115,9 @@ function CanonicalDomainEnforcer() {
       hostname.endsWith('.localhost') ||
       hostname.endsWith('.local') ||
       hostname.endsWith('.internal') ||
-      hostname.endsWith('.run.app')
+      hostname.endsWith('.run.app') ||
+      // New Year QA branch: do not navigate away from its Vercel deployment.
+      (hostname.endsWith('.vercel.app') && hostname !== 'foundarly-delta.vercel.app')
     ) {
       return;
     }

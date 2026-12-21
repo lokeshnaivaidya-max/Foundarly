@@ -24,17 +24,15 @@ export interface FireworkPalette {
 }
 
 export const CELEBRATION_PHASE_TIMINGS = {
-  /** Phase 1: full-screen grand midnight fireworks (4 waves + sweeping finale volley at ~4.3s) */
-  fireworksFinaleAtSec: 4.3,
-  fireworksToGreetingMs: 6900,
-  /** Phase 2: luxury midnight gala HAPPY NEW YEAR 2027 invitation reveal over background fireworks */
-  greetingDurationMs: 5600,
-  /** Phase 3: final celebratory burst + seamless dissolve into Foundarly website */
-  exitBurstMs: 1300,
-  /** Reduced-motion respectful sequential timings */
-  reducedFireworksMs: 1800,
-  reducedGreetingMs: 3600,
-  reducedExitMs: 520,
+  /** Brief opening visual, a 3.5 second greeting, then direct site reveal (4.5s total). */
+  fireworksFinaleAtSec: 2.8,
+  fireworksToGreetingMs: 450,
+  greetingDurationMs: 3500,
+  exitBurstMs: 550,
+  /** Reduced motion: a readable 3.2s greeting, with no prolonged animated sequence. */
+  reducedFireworksMs: 150,
+  reducedGreetingMs: 3200,
+  reducedExitMs: 250,
 } as const;
 
 export const FIREWORK_PALETTES: readonly FireworkPalette[] = [

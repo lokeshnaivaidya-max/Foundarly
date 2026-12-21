@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  CELEBRATION_PHASE_TIMINGS,
   CORE_FIREWORK_PATTERNS,
   FIREWORK_PALETTES,
   FireworkPattern,
@@ -13,6 +14,13 @@ import {
 } from '../src/utils/fireworksEngine.js';
 
 describe('New Year 2027 3D Fireworks Engine', () => {
+  it('keeps the greeting visible for 3–5 seconds and the entire opening under 5 seconds', () => {
+    const t = CELEBRATION_PHASE_TIMINGS;
+    assert.ok(t.greetingDurationMs >= 3000 && t.greetingDurationMs <= 5000);
+    assert.ok(t.fireworksToGreetingMs + t.greetingDurationMs + t.exitBurstMs <= 5000);
+    assert.ok(t.reducedGreetingMs >= 3000 && t.reducedGreetingMs <= 5000);
+    assert.ok(t.reducedFireworksMs + t.reducedGreetingMs + t.reducedExitMs <= 5000);
+  });
   it('generates valid 3D burst vectors for all nine explosion patterns', () => {
     const patterns: FireworkPattern[] = [
       'chrysanthemum',

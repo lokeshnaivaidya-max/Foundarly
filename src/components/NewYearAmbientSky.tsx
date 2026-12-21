@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useNewYearTheme } from '@/contexts/NewYearThemeContext';
-import NewYearFireworks3D, {
-  NewYearFireworks3DHandle,
-} from '@/components/NewYearFireworks3D';
+import type { NewYearFireworks3DHandle } from '@/components/NewYearFireworks3D';
+const NewYearFireworks3D = lazy(() => import('@/components/NewYearFireworks3D'));
 import { useTheme } from '@/contexts/ThemeContext';
 import { createInteractionThrottler } from '@/utils/fireworksEngine';
 
@@ -32,6 +31,7 @@ export default function NewYearAmbientSky() {
   const location = useLocation();
   const fireworksRef = useRef<NewYearFireworks3DHandle>(null);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
+  const [ready, setReady] = useState(false);
   const [reducedMotion, setReducedMotion] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -40,8 +40,8 @@ export default function NewYearAmbientSky() {
   const moveThrottler = useMemo(
     () =>
       createInteractionThrottler({
-        minIntervalMs: 260,
-        minDistancePx: 58,
+        minIntervalMs: 700,
+        minDistancePx: 110,
       }),
     []
   );
@@ -59,8 +59,18 @@ export default function NewYearAmbientSky() {
     (prefix) => location.pathname === prefix || location.pathname.startsWith(`${prefix}/`)
   );
 
-  const shouldRender =
-    isNewYearActive && !isCelebrationVisible && !isExcludedRoute && !reducedMotion && !webglUnavailable;
+  const eligible = isNewYearActive && !isCelebrationVisible && !isExcludedRoute && !reducedMotion && !webglUnavailable;
+
+  // Let the underlying page paint and become interactive before setting up the ambient canvas.
+  // Coarse-pointer devices keep the festive theme without continuous GPU work.
+  useEffect(() => {
+    setReady(false);
+    if (!eligible || !window.matchMedia('(pointer: fine)').matches) return;
+    const timer = window.setTimeout(() => setReady(true), 1500);
+    return () => window.clearTimeout(timer);
+  }, [eligible]);
+
+  const shouldRender = eligible && ready;
 
   useEffect(() => {
     if (!shouldRender) return;
@@ -97,15 +107,17 @@ export default function NewYearAmbientSky() {
       data-testid="newyear-ambient-sky"
       data-theme-mode={theme}
       className={`pointer-events-none fixed inset-0 z-[5] overflow-hidden transition-opacity duration-300 ${
-        theme === 'light' ? 'opacity-70' : 'opacity-85'
+        theme === 'light' ? 'opacity-35' : 'opacity-50'
       }`}
     >
-      <NewYearFireworks3D
-        ref={fireworksRef}
-        mode="ambient"
-        themeMode={theme}
-        onWebGLError={() => setWebglUnavailable(true)}
-      />
+      <Suspense fallback={null}>
+        <NewYearFireworks3D
+          ref={fireworksRef}
+          mode="ambient"
+          themeMode={theme}
+          onWebGLError={() => setWebglUnavailable(true)}
+        />
+      </Suspense>
     </div>
   );
 }

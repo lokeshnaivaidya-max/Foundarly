@@ -398,6 +398,7 @@ export default function ConsultantsPage() {
   });
 
   const handleMouseMove = (e: React.MouseEvent) => {
+    if (isNewYearActive) return; // Keep the consultant hero responsive during the festive experience.
     const rect = containerRef.current?.getBoundingClientRect();
     if (!rect) return;
     mouseX.set(e.clientX - rect.left - rect.width / 2);
@@ -416,7 +417,7 @@ export default function ConsultantsPage() {
       <section
         ref={containerRef}
         onMouseMove={handleMouseMove}
-        className="relative pt-24 sm:pt-28 pb-20 bg-gradient-hero overflow-hidden"
+        className={`relative pt-24 sm:pt-28 pb-20 bg-gradient-hero overflow-hidden ${isNewYearActive ? "newyear-consultant-hero" : ""}`}
       >
         {/* Subtle botanical garland corner framing on the hero banner */}
         {isNewYearActive && (
@@ -442,7 +443,7 @@ export default function ConsultantsPage() {
               "radial-gradient(ellipse at center, rgba(230, 194, 122, 0.12) 0%, rgba(230, 194, 122, 0.03) 48%, transparent 72%)",
           }}
         />
-        {[320, 500, 680].map((s, i) => (
+        {!isNewYearActive && [320, 500, 680].map((s, i) => (
           <motion.div
             key={s}
             className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-primary/15 pointer-events-none"
@@ -451,7 +452,7 @@ export default function ConsultantsPage() {
             transition={{ duration: 5 + i, repeat: Infinity, ease: "easeInOut" }}
           />
         ))}
-        {PARTICLES.map((p, i) => (
+        {!isNewYearActive && PARTICLES.map((p, i) => (
           <Particle key={i} {...p} />
         ))}
 
@@ -468,7 +469,7 @@ export default function ConsultantsPage() {
             </span>
           </motion.div>
 
-          <motion.div style={{ rotateX, rotateY, transformStyle: "preserve-3d" }}>
+          <motion.div style={isNewYearActive ? undefined : { rotateX, rotateY, transformStyle: "preserve-3d" }}>
             <motion.h1
               className="font-display text-4xl sm:text-5xl md:text-6xl font-bold leading-tight text-balance text-foreground"
               initial={{ opacity: 0, y: 30 }}

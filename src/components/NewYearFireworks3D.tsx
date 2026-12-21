@@ -337,10 +337,16 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
 
       const isCelebration = modeRef.current === 'celebration';
       const isSoftwareGl = detectSoftwareWebGL();
-      const MAX_PARTICLES = isCelebration ? 10400 : 3800;
-      const MAX_STREAKS = isCelebration ? 3400 : 1200;
-      const MAX_ROCKETS = isCelebration ? 44 : 16;
-      const STAR_COUNT = isCelebration ? 540 : 220;
+      // Software-rendered WebGL can freeze the greeting; use the immediate CSS fallback instead.
+      if (isSoftwareGl) {
+        callbacksRef.current.onWebGLError?.();
+        return;
+      }
+      const compact = window.innerWidth < 768;
+      const MAX_PARTICLES = isCelebration ? (compact ? 2000 : 3600) : 1200;
+      const MAX_STREAKS = isCelebration ? (compact ? 550 : 1000) : 300;
+      const MAX_ROCKETS = isCelebration ? 16 : 5;
+      const STAR_COUNT = isCelebration ? (compact ? 150 : 260) : 48;
       const PLANE_Z = -2;
 
       let renderer: THREE.WebGLRenderer;
@@ -355,7 +361,7 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
         return;
       }
 
-      const pixelRatio = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+      const pixelRatio = Math.min(window.devicePixelRatio || 1, isCelebration && !compact ? 1.35 : 1);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.08;
@@ -777,11 +783,11 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
 
         const sparkBase = isCelebration
           ? pattern === 'willow' || pattern === 'brocade'
-            ? 190
+            ? (compact ? 64 : 112)
             : pattern === 'double_ring'
-              ? 198
-              : 162
-          : 78;
+              ? (compact ? 68 : 116)
+              : (compact ? 60 : 96)
+          : 38;
         const specs = generateBurstVectors(pattern, sparkBase);
         const baseSpeed =
           (pattern === 'willow' ? 12.8 : pattern === 'brocade' ? 14.4 : 16.2) * scale;
@@ -817,7 +823,7 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
 
         // Celebration-only inner contrasting pistil crown for grand gala aerial depth
         if (isCelebration && scale >= 1.25) {
-          const pistilCount = 46;
+          const pistilCount = compact ? 12 : 20;
           const pistilPalette = palettePool[(paletteIndex + 2) % palettePool.length];
           _scratchColor2.setHex(pistilPalette.primaryHex);
           const pistilSpeed = 7.4 * scale;
@@ -850,7 +856,7 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
         }
 
         // Inner champagne gold core crown
-        const coreCount = isCelebration ? 32 : 14;
+        const coreCount = isCelebration ? 16 : 6;
         for (let i = 0; i < coreCount; i++) {
           const theta = Math.random() * Math.PI * 2;
           const phi = Math.acos(2 * Math.random() - 1);
@@ -940,18 +946,14 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
       if (isCelebration) {
         const xFit = getCelebrationXFit();
         const sFit = getCelebrationScaleFit();
-        for (const plan of createOpeningSalvoPlan()) {
-          scheduledQueue.push({ triggerAt: plan.delaySec, plan });
-        }
-        for (const plan of createFinaleSalvoPlan(CELEBRATION_PHASE_TIMINGS.fireworksFinaleAtSec)) {
-          scheduledQueue.push({ triggerAt: plan.delaySec, plan });
+        for (const [index, plan] of createOpeningSalvoPlan().entries()) {
+          // A few well-spaced flourishes, not a high-density 6-second show.
+          if (index % 3 === 0) scheduledQueue.push({ triggerAt: plan.delaySec * 0.52, plan });
         }
         // Seed monumental aerial bursts scaled cleanly to viewport aspect (full skyline on desktop & mobile)
         detonateShell(-12.5 * xFit, 5.2, -2.4, 'chrysanthemum', 0, 1.54 * sFit);
         detonateShell(12.8 * xFit, 5.8, -2.4, 'double_ring', 2, 1.5 * sFit);
-        detonateShell(0.0, 7.2, -1.5, 'brocade', 4, 1.62 * sFit);
-        detonateShell(-5.8 * xFit, 7.8, -3.0, 'willow', 1, 1.32 * sFit);
-        detonateShell(6.2 * xFit, 3.6, -2.8, 'starburst', 3, 1.32 * sFit);
+        detonateShell(0.0, 7.2, -1.5, 'brocade', 4, 1.42 * sFit);
       } else {
         // Subtle welcome bursts on site ambient layer
         detonateShell(-11, 5.6, -2.8, 'willow', 0, 0.96);
@@ -959,7 +961,7 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
       }
 
       let elapsedTotal = 0;
-      let nextAmbientAt = isCelebration ? 3.2 : 2.3;
+      let nextAmbientAt = isCelebration ? CELEBRATION_PHASE_TIMINGS.fireworksFinaleAtSec : 5;
 
       const pickPattern = (): FireworkPattern =>
         CORE_FIREWORK_PATTERNS[Math.floor(Math.random() * CORE_FIREWORK_PATTERNS.length)];
@@ -1003,8 +1005,9 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
           );
         },
         triggerFinaleSalvo: () => {
+          // The overlay fades in half a second, so only the opening finale burst can be visible.
           const finalePlans = createFinaleSalvoPlan(elapsedTotal);
-          for (const plan of finalePlans) {
+          for (const plan of finalePlans.slice(0, 2)) {
             scheduledQueue.push({ triggerAt: plan.delaySec, plan });
           }
           detonateShell(0, 6.2, -1.0, 'brocade', 0, 1.55);
@@ -1091,7 +1094,7 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
             ? softened
               ? elapsedTotal + 1.15 + Math.random() * 0.65
               : elapsedTotal + 0.48 + Math.random() * 0.4
-            : elapsedTotal + 2.4 + Math.random() * 1.4;
+            : elapsedTotal + 6 + Math.random() * 3;
           const spreadX = Math.min(20, 10.5 * camera.aspect);
           const targetX = softened
             ? (Math.random() > 0.5 ? 1 : -1) * (spreadX * (0.45 + Math.random() * 0.48))
@@ -1198,7 +1201,7 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
             // Optional crackling sub-burst on death
             if (pHasCrackle[i] === 1) {
               pHasCrackle[i] = 0;
-              for (let k = 0; k < 4; k++) {
+              for (let k = 0; k < (isCelebration ? 2 : 1); k++) {
                 const a = Math.random() * Math.PI * 2;
                 const el = (Math.random() - 0.5) * Math.PI;
                 const spd = 2.0 + Math.random() * 2.2;
@@ -1275,7 +1278,7 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
           if (pHasTrail[i] === 1 && norm > 0.3) {
             pTrailCooldown[i] -= dt;
             if (pTrailCooldown[i] <= 0) {
-              pTrailCooldown[i] = 0.055 + Math.random() * 0.045;
+              pTrailCooldown[i] = (isCelebration ? 0.095 : 0.17) + Math.random() * 0.045;
               spawnParticle(
                 pPos[i3],
                 pPos[i3 + 1],
@@ -1332,7 +1335,7 @@ export const NewYearFireworks3D = forwardRef<NewYearFireworks3DHandle, NewYearFi
         if (isSoftwareGl) {
           afterDraw(tick);
         } else {
-          frameId = window.requestAnimationFrame(tick);
+          frameId = isCelebration ? window.requestAnimationFrame(tick) : window.setTimeout(tick, 41);
         }
       };
 

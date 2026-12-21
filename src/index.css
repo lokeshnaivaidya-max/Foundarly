@@ -160,3 +160,62 @@ html.newyear-2027 footer {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Fast, self-contained 2027 greeting — no images, glass filters or layout-heavy effects. */
+.newyear-midnight-stage { isolation: isolate; }
+.newyear-midnight-atmosphere {
+  position: absolute; inset: 0; pointer-events: none;
+  background:
+    radial-gradient(ellipse at 18% 22%, rgba(191,145,55,.21), transparent 37%),
+    radial-gradient(ellipse at 89% 31%, rgba(161,113,35,.17), transparent 34%),
+    radial-gradient(ellipse at 50% 110%, rgba(103,78,24,.30), transparent 53%),
+    linear-gradient(145deg, #080b09 4%, #0b1210 56%, #090b07 100%);
+}
+.newyear-midnight-vignette {
+  position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background: radial-gradient(ellipse at center, rgba(4,7,8,.06) 12%, rgba(4,7,8,.24) 65%, rgba(4,7,8,.62) 100%);
+}
+.newyear-greeting-layout {
+  position: relative; z-index: 2; display: grid; place-items: center;
+  width: 100%; height: 100%; padding: 20px; pointer-events: none;
+}
+.newyear-greeting-card {
+  position: relative; isolation: isolate; overflow: hidden; text-align: center;
+  width: min(100%, 680px); padding: clamp(22px,5vh,58px) 18px clamp(25px,5vh,53px);
+  background: linear-gradient(140deg, rgba(15,20,16,.97), rgba(5,8,8,.94) 66%, rgba(20,17,8,.97));
+  border: 1px solid rgba(218,185,111,.42); border-radius: 3px;
+  box-shadow: 0 24px 80px rgba(0,0,0,.45), inset 0 1px 0 rgba(250,226,169,.13);
+}
+.newyear-greeting-card::before, .newyear-greeting-card::after {
+  content: ''; position: absolute; width: 42px; height: 42px; pointer-events: none;
+  border-color: #e2bd6f; border-style: solid; border-width: 0;
+}
+.newyear-greeting-card::before { top: 8px; left: 8px; border-top-width: 1px; border-left-width: 1px; }
+.newyear-greeting-card::after { bottom: 8px; right: 8px; border-bottom-width: 1px; border-right-width: 1px; }
+.newyear-card-light {
+  position: absolute; z-index: -1; inset: 0; opacity: .35; pointer-events: none;
+  background: linear-gradient(115deg, transparent 22%, rgba(231,194,114,.10) 42%, transparent 59%);
+  animation: newyear-card-sweep 2.8s cubic-bezier(.2,.75,.25,1) both;
+}
+@keyframes newyear-card-sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+.newyear-wordmark { font: 700 clamp(1.25rem,3vw,1.75rem)/1.2 'Playfair Display', Georgia, serif; letter-spacing: -.035em; color: #f2d99b; margin-bottom: clamp(14px,3vh,25px); }
+.newyear-greeting-label { font: 500 clamp(.68rem,1.4vw,.86rem)/1.5 'Inter', sans-serif; color: #f2e7cc; letter-spacing: .25em; }
+.newyear-display-year { display: flex; justify-content: center; font: 700 clamp(4.4rem,15vw,10rem)/1.11 'Playfair Display', Georgia, serif; letter-spacing: -.07em; margin: 0 0 .07em; padding-right: .07em; }
+.newyear-digit-mask { display: inline-block; overflow: hidden; padding-bottom: .025em; }
+.newyear-digit { display: inline-block; color: #f4db9a; background: linear-gradient(165deg, #fff7d9 6%, #e7c577 33%, #fbefc8 54%, #b18332 90%); background-clip: text; -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+.newyear-greeting-rule { height: 1px; width: min(58%,200px); margin: 0 auto 16px; background: linear-gradient(90deg, transparent, #cba555 50%, transparent); }
+.newyear-greeting-message { font: 400 clamp(.84rem,2.3vw,1.04rem)/1.6 'Inter', sans-serif; color: #e7dcc3; }
+@media (max-height: 480px) and (orientation: landscape) {
+  .newyear-greeting-card { padding: 15px 20px 19px; }
+  .newyear-display-year { font-size: clamp(3.2rem,24vh,6rem); }
+  .newyear-wordmark { margin-bottom: 7px; font-size: 1.2rem; }
+  .newyear-greeting-rule { margin-bottom: 8px; }
+}
+@media (prefers-reduced-motion: reduce) { .newyear-card-light { animation: none; } }
+
+/* Seasonal hero keeps the original palette and typography; a static aurora replaces looping rings. */
+html.newyear-2027 .newyear-consultant-hero {
+  background: radial-gradient(ellipse at 50% 0%, hsl(var(--primary) / .13), transparent 60%),
+    linear-gradient(180deg,hsl(var(--background)),hsl(var(--card)));
+  box-shadow: inset 0 -1px 0 hsl(var(--primary) / .24);
+}

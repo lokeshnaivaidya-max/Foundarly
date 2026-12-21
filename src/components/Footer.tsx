@@ -11,7 +11,7 @@ export default function Footer() {
   const isConsultantRole = !isAdminRole && (profile?.role === "consultant" || profile?.is_consultant);
 
   return (
-    <footer className="border-t border-border/80 bg-background/95 backdrop-blur-lg transition-colors duration-300 relative">
+    <footer className={`border-t border-border/80 bg-background/95 backdrop-blur-lg transition-colors duration-300 relative ${isNewYearActive ? "midnight-footer" : ""}`}>
       {isNewYearActive && (
         <GarlandBorderStrip
           height={28}
@@ -23,12 +23,16 @@ export default function Footer() {
           {/* Brand Info & Video CTA */}
           <div className="md:col-span-2 space-y-4">
             <div className="flex items-center gap-2.5">
+              {isNewYearActive ? (
+                <span className="midnight-brand"><span className="midnight-brand-mark" aria-hidden="true"><img src="/foundarly-logo.png?v=20261104" alt="" /></span>Foundarly</span>
+              ) : (
               <img
                 src="/foundarly-logo.png?v=20261104"
                 alt="Foundarly"
                 className="h-8 sm:h-9 w-auto object-contain rounded-md"
                 onError={(e) => { (e.target as HTMLElement).style.display = 'none'; }}
               />
+              )}
             </div>
             <p className="text-sm leading-relaxed max-w-sm text-muted-foreground">
               By the Founders. For the Founders. The premier elite network for verified expert advisory and strategic consulting.

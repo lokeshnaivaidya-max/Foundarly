@@ -1,5 +1,5 @@
 import { useRef, useState, useMemo } from "react";
-import { motion, useInView, useMotionValue, useTransform } from "framer-motion";
+import { motion, useInView, useMotionValue, useTransform, useReducedMotion } from "framer-motion";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import HowItWorksModal from "@/components/HowItWorksModal";
@@ -179,8 +179,8 @@ function ConsultantCard({
       transition={{ duration: 0.55, delay: (index % 3) * 0.1, ease: [0.34, 1.56, 0.64, 1] }}
       whileHover={{ y: -8, transition: { duration: 0.25 } }}
       onClick={() => navigate(`/consultants/${c.id}`)}
-      className="group relative rounded-2xl cursor-pointer flex flex-col justify-between transition-all duration-300 bg-gradient-card border border-border hover:border-primary/50"
-      style={{ boxShadow: "0 4px 24px -8px hsl(45 100% 50% / 0.08)" }}
+      className={`group relative rounded-2xl cursor-pointer flex flex-col justify-between transition-all duration-300 bg-gradient-card border border-border hover:border-primary/50 ${isNewYearActive ? "midnight-consultant-card" : ""}`}
+      style={isNewYearActive ? undefined : { boxShadow: "0 4px 24px -8px hsl(45 100% 50% / 0.08)" }}
     >
       {/* Subtle natural botanical Christmas garland corner — sits cleanly outside the rounded corner so content stays unobstructed */}
       {isNewYearActive && (
@@ -322,12 +322,13 @@ export default function ConsultantsPage() {
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [searchQuery, setSearchQuery] = useState("");
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
-  const { isNewYearActive, replayCelebration } = useNewYearTheme();
+  const { isNewYearActive, isCelebrationVisible, replayCelebration } = useNewYearTheme();
   const containerRef = useRef<HTMLDivElement>(null);
   const mouseX = useMotionValue(0);
   const mouseY = useMotionValue(0);
   const rotateX = useTransform(mouseY, [-300, 300], [4, -4]);
   const rotateY = useTransform(mouseX, [-300, 300], [-4, 4]);
+  const prefersReducedMotion = useReducedMotion();
 
   const {
     data: consultants,
@@ -398,6 +399,7 @@ export default function ConsultantsPage() {
   });
 
   const handleMouseMove = (e: React.MouseEvent) => {
+    if (isNewYearActive) return; // Keep the consultant hero responsive during the festive experience.
     const rect = containerRef.current?.getBoundingClientRect();
     if (!rect) return;
     mouseX.set(e.clientX - rect.left - rect.width / 2);
@@ -412,11 +414,51 @@ export default function ConsultantsPage() {
       <ConsultantsSEO />
       <Header />
 
-      {/* ── Hero ── */}
+      {/* ── Midnight Celebration hero (real app routes and consultant search remain intact) ── */}
+      {isNewYearActive ? (
+        <section className={`midnight-hero ${isCelebrationVisible ? "midnight-hero--intro" : ""}`} aria-label="Foundarly New Year 2027">
+          <GarlandCorner position="top-left" size="hero" className="midnight-hero-garland opacity-95" />
+          <GarlandCorner position="top-right" size="hero" className="midnight-hero-garland opacity-95" />
+          <div className="midnight-hero-grid">
+            <div className="midnight-hero-copy">
+              <p className="midnight-overline">Happy New Year 2027</p>
+              <h1>Explore Verified <span className="midnight-metal">Consultants.</span></h1>
+              <p className="midnight-description">Start the year with guidance that moves your business forward. Direct 1-on-1 access to vetted leaders across 29 business sectors.</p>
+              <div className="midnight-hero-actions">
+                <a href="#midnight-experts" className="midnight-primary">Find your expert <span aria-hidden="true">↗</span></a>
+                <button type="button" onClick={replayCelebration} className="midnight-secondary">
+                  <span aria-hidden="true">↻</span> Replay celebration
+                </button>
+              </div>
+              <div className="midnight-booking-link">
+                <HowItWorksModal showText buttonText="How booking works" />
+              </div>
+            </div>
+            <motion.div
+              className="midnight-year-visual"
+              ref={containerRef}
+              onMouseMove={(e) => {
+                if (prefersReducedMotion) return;
+                const r = e.currentTarget.getBoundingClientRect();
+                mouseX.set(e.clientX-r.left-r.width/2);
+                mouseY.set(e.clientY-r.top-r.height/2);
+              }}
+              onMouseLeave={() => { mouseX.set(0); mouseY.set(0); }}
+              style={prefersReducedMotion ? undefined : { rotateX, rotateY, transformStyle: "preserve-3d" }}
+            >
+              <div className="midnight-year-kicker">Happy New Year</div>
+              <div className="midnight-hero-year" aria-label="2027">2027</div>
+              <div aria-hidden="true" className="midnight-year-line" />
+              <p>By the Founders. For the Founders.</p>
+            </motion.div>
+          </div>
+        </section>
+      ) : (
+
       <section
         ref={containerRef}
         onMouseMove={handleMouseMove}
-        className="relative pt-24 sm:pt-28 pb-20 bg-gradient-hero overflow-hidden"
+        className={`relative pt-24 sm:pt-28 pb-20 bg-gradient-hero overflow-hidden ${isNewYearActive ? "newyear-consultant-hero" : ""}`}
       >
         {/* Subtle botanical garland corner framing on the hero banner */}
         {isNewYearActive && (
@@ -442,7 +484,7 @@ export default function ConsultantsPage() {
               "radial-gradient(ellipse at center, rgba(230, 194, 122, 0.12) 0%, rgba(230, 194, 122, 0.03) 48%, transparent 72%)",
           }}
         />
-        {[320, 500, 680].map((s, i) => (
+        {!isNewYearActive && [320, 500, 680].map((s, i) => (
           <motion.div
             key={s}
             className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-primary/15 pointer-events-none"
@@ -451,7 +493,7 @@ export default function ConsultantsPage() {
             transition={{ duration: 5 + i, repeat: Infinity, ease: "easeInOut" }}
           />
         ))}
-        {PARTICLES.map((p, i) => (
+        {!isNewYearActive && PARTICLES.map((p, i) => (
           <Particle key={i} {...p} />
         ))}
 
@@ -468,7 +510,7 @@ export default function ConsultantsPage() {
             </span>
           </motion.div>
 
-          <motion.div style={{ rotateX, rotateY, transformStyle: "preserve-3d" }}>
+          <motion.div style={isNewYearActive ? undefined : { rotateX, rotateY, transformStyle: "preserve-3d" }}>
             <motion.h1
               className="font-display text-4xl sm:text-5xl md:text-6xl font-bold leading-tight text-balance text-foreground"
               initial={{ opacity: 0, y: 30 }}
@@ -543,10 +585,23 @@ export default function ConsultantsPage() {
           </motion.div>
         </div>
       </section>
+      )}
 
       {/* ── Filter + Grid ── */}
-      <section className="py-12 relative bg-background">
+      <section id={isNewYearActive ? "midnight-experts" : undefined} className={`py-12 relative bg-background ${isNewYearActive ? "midnight-directory" : ""}`}>
         <div className="container mx-auto px-4 sm:px-6 relative z-10 max-w-7xl">
+          {isNewYearActive && (
+            <div className="midnight-directory-top">
+              <div>
+                <h2>Find the right expertise.</h2>
+                <p>Explore the industries that matter to your business.</p>
+              </div>
+              <div className="midnight-directory-search">
+                <Search className="w-4 h-4" aria-hidden="true" />
+                <Input aria-label="Search consultants by name, category, or industry skill" placeholder="Search by name, category or skill..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />
+              </div>
+            </div>
+          )}
           {/* Enhanced Instagram-Style Circular "FILTER INDUSTRY" Bar */}
           <motion.div
             ref={headerRef}
@@ -602,7 +657,20 @@ export default function ConsultantsPage() {
               </div>
             </div>
 
-            {/* Horizontally Scrollable Instagram-Style Circular Category Track */}
+            {/* Compact, monochrome sector controls for the holiday; existing category track otherwise. */}
+            {isNewYearActive ? (
+              <div ref={scrollContainerRef} className="midnight-filter-track" aria-label="Filter industries">
+                {categories.map(cat => (
+                  <button key={cat} type="button" id={`filter-industry-${cat.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
+                    aria-pressed={selectedCategory === cat}
+                    aria-label={`Filter consultants by ${cat}`}
+                    onClick={() => setSelectedCategory(cat)}
+                    className={`midnight-filter-chip ${selectedCategory === cat ? "is-active" : ""}`}>
+                    {cat}
+                  </button>
+                ))}
+              </div>
+            ) : (
             <div className="relative">
               <div
                 ref={scrollContainerRef}
@@ -684,6 +752,7 @@ export default function ConsultantsPage() {
                 })}
               </div>
             </div>
+            )}
           </motion.div>
 
           {/* Grid, Error, or Empty */}
@@ -749,3 +818,4 @@ export default function ConsultantsPage() {
     </div>
   );
 }
+

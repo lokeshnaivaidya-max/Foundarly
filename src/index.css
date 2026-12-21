@@ -160,3 +160,214 @@ html.newyear-2027 footer {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Daybreak 2027 — scoped exclusively to the temporary seasonal theme. */
+html.newyear-2027 {
+  --background: 210 30% 98% !important;
+  --foreground: 218 31% 15% !important;
+  --card: 0 0% 100% !important;
+  --card-foreground: 218 31% 15% !important;
+  --popover: 0 0% 100% !important;
+  --popover-foreground: 218 31% 15% !important;
+  --primary: 216 52% 33% !important;
+  --primary-foreground: 0 0% 100% !important;
+  --secondary: 212 33% 94% !important;
+  --secondary-foreground: 218 31% 15% !important;
+  --muted: 212 24% 93% !important;
+  --muted-foreground: 217 15% 37% !important;
+  --accent: 210 40% 92% !important;
+  --accent-foreground: 216 52% 29% !important;
+  --border: 214 22% 86% !important;
+  --input: 214 22% 86% !important;
+  --ring: 216 52% 43% !important;
+  --gold-glow: 210 48% 47% !important;
+  --gold-muted: 216 44% 30% !important;
+  --surface-elevated: 213 36% 96% !important;
+  --sidebar-background: 210 30% 98% !important;
+  --sidebar-foreground: 218 31% 15% !important;
+  --sidebar-primary: 216 52% 33% !important;
+  --sidebar-primary-foreground: 0 0% 100% !important;
+  --sidebar-accent: 210 40% 92% !important;
+  --sidebar-accent-foreground: 216 52% 29% !important;
+  --sidebar-border: 214 22% 86% !important;
+  --sidebar-ring: 216 52% 43% !important;
+  --midnight-ink: #365979;
+  --midnight-bright: #304f70;
+  --midnight-line: #d3dfeb;
+  --daybreak-cranberry: #a92f49;
+}
+html.newyear-2027.dark {
+  --background: 219 30% 9% !important;
+  --foreground: 210 30% 95% !important;
+  --card: 218 29% 13% !important;
+  --card-foreground: 210 30% 95% !important;
+  --popover: 218 29% 14% !important;
+  --popover-foreground: 210 30% 95% !important;
+  --primary: 207 64% 76% !important;
+  --primary-foreground: 218 40% 12% !important;
+  --secondary: 218 26% 18% !important;
+  --secondary-foreground: 210 30% 95% !important;
+  --muted: 217 24% 17% !important;
+  --muted-foreground: 212 17% 72% !important;
+  --accent: 216 34% 25% !important;
+  --accent-foreground: 208 60% 90% !important;
+  --border: 216 19% 25% !important;
+  --input: 216 19% 25% !important;
+  --ring: 207 64% 76% !important;
+  --gold-glow: 207 64% 69% !important;
+  --gold-muted: 214 38% 54% !important;
+  --surface-elevated: 217 28% 16% !important;
+  --sidebar-background: 219 30% 9% !important;
+  --sidebar-foreground: 210 30% 95% !important;
+  --sidebar-primary: 207 64% 76% !important;
+  --sidebar-primary-foreground: 218 40% 12% !important;
+  --sidebar-accent: 216 34% 25% !important;
+  --sidebar-accent-foreground: 208 60% 90% !important;
+  --sidebar-border: 216 19% 25% !important;
+  --sidebar-ring: 207 64% 76% !important;
+  --midnight-ink: #9dc8e5;
+  --midnight-bright: #b9d7eb;
+  --midnight-line: #334b62;
+  --daybreak-cranberry: #f0939f;
+}
+html.newyear-2027 .text-gradient-gold {
+  background-image: linear-gradient(110deg,#264766,#426e99,#284765);
+}
+html.newyear-2027.dark .text-gradient-gold {
+  background-image: linear-gradient(110deg,#f4faff,#a8cde8,#e8f4fb);
+}
+html.newyear-2027 .midnight-header {
+  box-shadow: 0 3px 22px rgb(0 0 0 / .08);
+}
+html.newyear-2027 .midnight-header nav {
+  border-radius: 8px; background: transparent;
+}
+.midnight-brand { display:inline-flex; align-items:center; gap: 7px; white-space:nowrap; color:inherit; font: 800 clamp(1.05rem,1.5vw,1.45rem)/1 "Inter",Arial,sans-serif; letter-spacing:-.06em; }
+.midnight-brand-mark { display:block;position:relative;width:22px;height:28px;overflow:hidden;flex-shrink:0; }
+.midnight-brand-mark img { position:absolute;max-width:none;width:63px;height:auto;left:-20.2px;top:-9px;filter:grayscale(1) contrast(8);mix-blend-mode:multiply; }
+html.dark .midnight-brand-mark img,.newyear-midnight-stage .midnight-brand-mark img { filter:grayscale(1) invert(1) contrast(8);mix-blend-mode:screen; }
+.midnight-footer { border-top-color:var(--midnight-line); background:radial-gradient(ellipse at 90% 0%,rgb(80 130 170 / .065),transparent 48%),hsl(var(--background)); }
+.midnight-footer h3 { font-family:"Inter",sans-serif;letter-spacing:-.025em; }
+html.newyear-2027 .midnight-header { background:hsl(var(--background) / .96); }
+.midnight-hero { position:relative; isolation:isolate; overflow:hidden; border-bottom:1px solid hsl(var(--border)); background:radial-gradient(ellipse at 81% 42%,rgb(130 179 219 / .14),transparent 47%),linear-gradient(120deg,hsl(var(--background)),hsl(var(--card))); }
+.midnight-hero-grid { position:relative; z-index:10; width:min(1240px,calc(100% - 100px)); min-height:550px; margin:0 auto; display:grid; grid-template-columns:1.08fr .92fr; gap:clamp(30px,5vw,78px); align-items:center; padding:96px 0 76px; }
+.midnight-hero-garland { width:clamp(112px,19vw,248px)!important;height:clamp(112px,19vw,248px)!important; filter:drop-shadow(0 6px 12px rgb(0 0 0 / .18)); }
+.midnight-hero-copy { min-width:0; }
+.midnight-overline { color:var(--midnight-bright); font:700 .69rem/1.6 "Inter",sans-serif; letter-spacing:.035em;text-transform:none;display:flex;align-items:center;gap:11px;margin:0 0 18px; }
+.midnight-overline::before { content:"";width:25px;height:1px;background:var(--midnight-ink); }
+.midnight-hero-copy h1 { font:800 clamp(2.7rem,5.15vw,4.85rem)/1.03 "Inter",Arial,sans-serif;letter-spacing:-.068em;margin:0 0 21px;color:hsl(var(--foreground)); }
+.midnight-metal { color:var(--midnight-ink); background:linear-gradient(110deg,#24435f,#436f97);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent; }
+html.dark .midnight-metal { background-image:linear-gradient(110deg,#eaf5ff,#a7cde9); }
+.midnight-description { color:hsl(var(--muted-foreground));font:400 1rem/1.8 "Inter",sans-serif;max-width:510px;margin:0 0 31px; }
+.midnight-hero-actions { display:flex;gap:11px;flex-wrap:wrap;align-items:center; }
+.midnight-primary,.midnight-secondary { display:inline-flex;align-items:center;justify-content:center;gap:12px;border-radius:8px;min-height:48px;padding:11px 17px;font:700 .83rem/1.25 "Inter",sans-serif;transition:transform .18s,border-color .18s; }
+.midnight-primary { color:hsl(var(--primary-foreground));background:hsl(var(--primary)); }
+.midnight-secondary { color:hsl(var(--foreground));background:hsl(var(--background) / .72);border:1px solid var(--midnight-line); }
+.midnight-primary:hover,.midnight-secondary:hover { transform:translateY(-2px);border-color:var(--midnight-ink); }
+.midnight-primary:focus-visible,.midnight-secondary:focus-visible,.midnight-filter-chip:focus-visible { outline:2px solid var(--midnight-ink);outline-offset:4px; }
+.midnight-booking-link { margin-top:20px; }
+.midnight-year-visual { min-width:0;display:flex;align-items:center;flex-direction:column;text-align:center;justify-content:center;min-height:320px;perspective:900px;position:relative; }
+.midnight-year-kicker { color:hsl(var(--muted-foreground));font:700 clamp(.65rem,1.2vw,.88rem)/1.6 "Inter",sans-serif;letter-spacing:.27em;text-transform:uppercase;margin-bottom:10px; }
+.midnight-hero-year { font:800 clamp(5.1rem,12.25vw,11.1rem)/.95 "Inter",Arial,sans-serif;letter-spacing:-.108em;padding-right:.09em;color:#284969;text-shadow:0 1px 0 #f8fcff,0 2px 0 #d6e3ed,0 4px 0 #c3d3e0,0 11px 26px rgb(54 89 121 / .19); }
+html.dark .midnight-hero-year { color:#e6f2fa;text-shadow:0 2px 0 #87a6c2,0 4px 0 #6686a3,0 6px 0 #425f7b,0 17px 32px #08132599; }
+.midnight-year-line { height:1px;background:linear-gradient(90deg,transparent,var(--midnight-ink),transparent);width:73%;margin:32px auto 15px; }
+.midnight-year-visual p { color:hsl(var(--muted-foreground));font:400 .78rem/1.6 "Inter",sans-serif; }
+.midnight-directory { padding-top:62px;padding-bottom:72px;scroll-margin-top:100px; }
+.midnight-directory-top { display:flex;align-items:flex-end;justify-content:space-between;gap:26px;margin-bottom:29px; }
+.midnight-directory-top h2 { font:800 clamp(1.65rem,3vw,2.65rem)/1.08 "Inter",sans-serif;letter-spacing:-.052em;margin:0 0 9px; }
+.midnight-directory-top p { color:hsl(var(--muted-foreground));font-size:.84rem;line-height:1.7;margin:0; }
+.midnight-directory-search { display:flex;align-items:center;gap:10px;width:min(400px,100%);padding:5px 13px;background:hsl(var(--card));border:1px solid hsl(var(--border));border-radius:8px;color:hsl(var(--muted-foreground)); }
+.midnight-directory-search input { border:none!important;background:transparent!important;padding-left:0;box-shadow:none!important; }
+.midnight-directory-search:focus-within { border-color:var(--midnight-ink); }
+.midnight-filter-track { display:flex;gap:8px;overflow:auto;scrollbar-width:none;align-items:center;padding:5px 2px 11px; }
+.midnight-filter-track::-webkit-scrollbar {display:none}
+.midnight-filter-chip { flex:none;white-space:nowrap;padding:10px 15px;border:1px solid hsl(var(--border));border-radius:7px;background:hsl(var(--card));color:hsl(var(--muted-foreground));font:500 .77rem/1.2 "Inter",sans-serif; }
+.midnight-filter-chip:hover { border-color:var(--midnight-ink); }
+.midnight-filter-chip.is-active { color:hsl(var(--primary-foreground));background:hsl(var(--primary));border-color:var(--midnight-ink);font-weight:700; }
+.midnight-consultant-card { background:hsl(var(--card))!important;border-radius:13px!important;border-color:hsl(var(--border))!important;box-shadow:0 8px 28px rgb(30 58 86 / .065); }
+.midnight-consultant-card::before { content:"";position:absolute;left:0;top:0;bottom:0;width:2px;border-radius:13px;background:linear-gradient(180deg,var(--midnight-ink),transparent 75%);pointer-events:none; }
+.midnight-consultant-card:hover { border-color:var(--midnight-line)!important; }
+.midnight-consultant-card h3,.midnight-consultant-card .font-display { font-family:"Inter",sans-serif;letter-spacing:-.034em; }
+.midnight-consultant-card button { border-radius:7px; }
+/* Open cinematic greeting. Garlands and the Foundarly brand are unobstructed. */
+.newyear-midnight-stage { isolation:isolate; }
+.newyear-midnight-atmosphere { position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 78%,#233c56,transparent 64%),#091728; }
+.newyear-midnight-vignette { position:absolute;inset:0;z-index:1;pointer-events:none;background:radial-gradient(ellipse at 50% 48%,rgba(0,0,0,.42),rgba(0,0,0,.09) 48%,transparent 70%); }
+.midnight-intro-garland { width:clamp(125px,21vw,280px)!important;height:clamp(125px,21vw,280px)!important;z-index:3!important; }
+.newyear-greeting-layout { position:relative;z-index:4;display:grid;place-items:center;width:100%;height:100%;padding:24px;pointer-events:none; }
+.newyear-wish-scene { position:relative;width:min(100%,1000px);text-align:center;perspective:1000px;color:#fff; }
+.newyear-greeting-label { font:700 clamp(1.45rem,3.7vw,3.25rem)/1.08 "Inter",sans-serif;letter-spacing:-.05em;color:#fafafa;margin:0 auto 6px;text-shadow:0 3px 18px #000; }
+.newyear-display-year { display:flex;justify-content:center;align-items:center;gap:.01em;font:800 clamp(5rem,19.5vw,15rem)/1.04 "Inter",sans-serif;letter-spacing:-.1em;margin:0;padding-right:.08em;perspective:950px;transform-style:preserve-3d; }
+.newyear-digit { position:relative;display:inline-block;transform-origin:50% 90%;transform-style:preserve-3d;color:#f3f8ff;text-shadow:0 2px 0 #bad1e3,0 4px 0 #95b0c8,0 6px 0 #7791ac,0 8px 0 #58758f,0 10px 0 #38516d,0 20px 36px #020c1dc9;-webkit-text-stroke:.5px #e2f0fc; }
+.newyear-greeting-message { max-width:570px;margin:19px auto 0;color:#ededed;font:500 clamp(.85rem,2.1vw,1.12rem)/1.65 "Inter",sans-serif;text-wrap:balance;text-shadow:0 3px 11px #000; }
+.newyear-wordmark { margin:0 auto 24px;font:800 clamp(1.18rem,2.8vw,1.7rem)/1 "Inter",sans-serif;color:#fff;letter-spacing:-.055em;text-shadow:0 2px 12px #000; }
+.newyear-wordmark .midnight-brand { font-size:inherit; }
+.midnight-intro-rule { height:1px;width:140px;background:linear-gradient(90deg,transparent,#b6d8ef,transparent);margin:24px auto 0; }
+@media(max-width:950px) {
+ .midnight-hero-grid {width:calc(100% - 56px);gap:27px;min-height:480px;padding:90px 0 66px;}
+ .midnight-hero-year {font-size:clamp(5rem,14vw,10rem);}
+}
+@media(max-width:700px) {
+ .midnight-hero-grid {width:calc(100% - 36px);grid-template-columns:1fr;min-height:0;gap:27px;padding:78px 0 40px;}
+ .midnight-hero-copy {text-align:center;}
+ .midnight-overline {justify-content:center;}
+ .midnight-hero-copy h1 {font-size:clamp(2.65rem,10vw,3.6rem);}
+ .midnight-description {margin:0 auto 24px;font-size:.9rem;}
+ .midnight-hero-actions {justify-content:center;}
+ .midnight-primary,.midnight-secondary {min-height:44px;font-size:.75rem;padding:10px 13px;}
+ .midnight-year-visual {min-height:190px;}
+ .midnight-hero-year {font-size:clamp(6rem,24vw,10rem);}
+ .midnight-year-line {margin:22px auto 10px;}
+ .midnight-directory-top {align-items:stretch;flex-direction:column;gap:18px;}
+ .midnight-directory-search {width:100%;}
+ .midnight-directory {padding-top:42px;padding-bottom:48px;}
+ .newyear-wordmark {margin-bottom:22px;}
+ .midnight-intro-garland {width:32vw!important;height:32vw!important;}
+}
+@media(max-height:480px) and (orientation:landscape){
+ .newyear-display-year {font-size:clamp(3.5rem,24vh,8rem);}
+ .newyear-greeting-label {font-size:clamp(1rem,5vh,1.8rem);}
+ .newyear-greeting-message {margin-top:7px;}
+ .newyear-wordmark {margin-bottom:10px;}
+ .midnight-intro-rule {margin-top:9px;}
+}
+
+
+html.newyear-2027 .midnight-hero { background:linear-gradient(105deg,hsl(var(--card)) 0%,hsl(var(--background)) 54%,hsl(var(--secondary)) 100%); }
+html.newyear-2027 .midnight-hero::before { content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 83% 45%,rgb(138 184 219 / .16),transparent 54%); }
+html.newyear-2027 .midnight-overline { color:var(--daybreak-cranberry);font-weight:650; }
+html.newyear-2027 .midnight-overline::before { background:var(--daybreak-cranberry); }
+html.newyear-2027 .midnight-primary { box-shadow:0 6px 18px rgb(41 73 104 / .14); }
+html.newyear-2027 .midnight-hero-year { letter-spacing:-.1em;font-weight:800; }
+html.newyear-2027 .midnight-hero-grid { min-height:570px; }
+
+
+.newyear-midnight-stage { background:#091728; }
+.newyear-midnight-vignette { background:radial-gradient(ellipse at 50% 50%,rgb(4 15 32 / .39),rgb(4 15 32 / .08) 55%,transparent 75%); }
+.newyear-greeting-label { font-weight:600;letter-spacing:-.045em; }
+.newyear-display-year { font-size:clamp(5rem,20vw,15.5rem); }
+.newyear-greeting-message { color:#e3edf9; }
+.newyear-wordmark { text-shadow:none; }
+.newyear-daybreak-light { position:absolute;inset:0;z-index:5;pointer-events:none;background:radial-gradient(ellipse at 50% 50%,#f6faff 0%,#e8f1f9 45%,#f9fbff 100%); }
+@media(max-width:700px) {
+  html.newyear-2027 .midnight-hero-grid {min-height:0;}
+}
+@media (prefers-reduced-motion:no-preference) {
+  html.newyear-2027 .midnight-hero:not(.midnight-hero--intro) .midnight-hero-copy > * { animation:daybreak-enter .75s cubic-bezier(.22,1,.36,1) both; }
+  html.newyear-2027 .midnight-hero:not(.midnight-hero--intro) .midnight-hero-copy > :nth-child(2) { animation-delay:.08s; }
+  html.newyear-2027 .midnight-hero:not(.midnight-hero--intro) .midnight-hero-copy > :nth-child(3) { animation-delay:.16s; }
+  html.newyear-2027 .midnight-hero:not(.midnight-hero--intro) .midnight-hero-copy > :nth-child(4) { animation-delay:.24s; }
+  @keyframes daybreak-enter { from { opacity:.8;transform:translateY(7px); } to { opacity:1;transform:translateY(0); } }
+}
+
+/* Remap old hard-coded decorative amber utilities only on seasonal surfaces.
+   Keep non-seasonal pages and semantic warning colors untouched. */
+html.newyear-2027 :is(.midnight-consultant-card,.midnight-header,.midnight-directory,.midnight-footer) :is([class*="text-amber-"],[class*="dark:text-amber-"]) {
+  color:hsl(var(--primary)) !important;
+}
+html.newyear-2027 :is(.midnight-consultant-card,.midnight-header,.midnight-directory,.midnight-footer) [class*="to-amber-"] {
+  --tw-gradient-to:hsl(var(--primary) / .3) var(--tw-gradient-to-position) !important;
+}
+html.newyear-2027 .midnight-consultant-card .bg-primary.text-zinc-950 {
+  color:hsl(var(--primary-foreground)) !important;
+}

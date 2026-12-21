@@ -24,101 +24,33 @@ export interface FireworkPalette {
 }
 
 export const CELEBRATION_PHASE_TIMINGS = {
-  /** Phase 1: full-screen grand midnight fireworks (4 waves + sweeping finale volley at ~4.3s) */
-  fireworksFinaleAtSec: 4.3,
-  fireworksToGreetingMs: 6900,
-  /** Phase 2: luxury midnight gala HAPPY NEW YEAR 2027 invitation reveal over background fireworks */
-  greetingDurationMs: 5600,
-  /** Phase 3: final celebratory burst + seamless dissolve into Foundarly website */
-  exitBurstMs: 1300,
-  /** Reduced-motion respectful sequential timings */
-  reducedFireworksMs: 1800,
-  reducedGreetingMs: 3600,
-  reducedExitMs: 520,
+  /** Brief opening visual, a 3.5 second greeting, then direct site reveal (4.4s total). */
+  fireworksFinaleAtSec: 2.8,
+  fireworksToGreetingMs: 400,
+  greetingDurationMs: 3450,
+  exitBurstMs: 550,
+  /** Reduced motion: a readable 3.2s greeting, with no prolonged animated sequence. */
+  reducedFireworksMs: 150,
+  reducedGreetingMs: 3200,
+  reducedExitMs: 250,
 } as const;
 
 export const FIREWORK_PALETTES: readonly FireworkPalette[] = [
-  {
-    name: 'champagne-gold',
-    primaryHex: 0xf8e2a6,
-    secondaryHex: 0xc9962e,
-    trailHex: 0xebd083,
-    flashHex: 0xffefc9,
-  },
-  {
-    name: 'platinum-silver',
-    primaryHex: 0xf4f7fb,
-    secondaryHex: 0x9aa9be,
-    trailHex: 0xe0c784,
-    flashHex: 0xe6edf5,
-  },
-  {
-    name: 'deep-crimson-gold',
-    primaryHex: 0xd9384e,
-    secondaryHex: 0x8f1829,
-    trailHex: 0xf2d184,
-    flashHex: 0xf2a7b2,
-  },
-  {
-    name: 'subtle-emerald-champagne',
-    primaryHex: 0x4ca982,
-    secondaryHex: 0x165c42,
-    trailHex: 0xeed594,
-    flashHex: 0x9ed9bf,
-  },
-  {
-    name: 'imperial-gold',
-    primaryHex: 0xfff0c4,
-    secondaryHex: 0xb47f1f,
-    trailHex: 0xf4cf76,
-    flashHex: 0xfff7e0,
-  },
-  {
-    name: 'silver-ruby',
-    primaryHex: 0xe5ebf2,
-    secondaryHex: 0xb02136,
-    trailHex: 0xd8d1c2,
-    flashHex: 0xecc0c6,
-  },
-  {
-    name: 'champagne-pine',
-    primaryHex: 0xf3dca8,
-    secondaryHex: 0x217052,
-    trailHex: 0xe5ca82,
-    flashHex: 0xd2ebdf,
-  },
+  { name: 'glacier-blue', primaryHex: 0xa5d8ff, secondaryHex: 0x579ee0, trailHex: 0xc3e5ff, flashHex: 0xe9f6ff },
+  { name: 'platinum-silver', primaryHex: 0xeef3f6, secondaryHex: 0xa0aab8, trailHex: 0xd7dce0, flashHex: 0xffffff },
+  { name: 'cranberry', primaryHex: 0xff8098, secondaryHex: 0xc04363, trailHex: 0xffa5b7, flashHex: 0xffe0e6 },
+  { name: 'evergreen', primaryHex: 0x8cddba, secondaryHex: 0x42a48c, trailHex: 0xb8f5da, flashHex: 0xe4fff3 },
+  { name: 'ice-white', primaryHex: 0xffffff, secondaryHex: 0xc8e2f5, trailHex: 0xe7f4ff, flashHex: 0xffffff },
+  { name: 'sky-blue', primaryHex: 0x6cc4f0, secondaryHex: 0x427ead, trailHex: 0xb2dbf6, flashHex: 0xf0f9ff },
+  { name: 'sea-glass', primaryHex: 0xb5f3ee, secondaryHex: 0x66c9c5, trailHex: 0xd4faf8, flashHex: 0xffffff },
 ] as const;
 
-/** Deeper pigment-toned palettes for crisp visibility over light ivory surfaces */
+/** Pigment-toned fireworks remain visible over frosted white surfaces. */
 export const LIGHT_MODE_FIREWORK_PALETTES: readonly FireworkPalette[] = [
-  {
-    name: 'burnished-gold',
-    primaryHex: 0x9e7319,
-    secondaryHex: 0xc2932b,
-    trailHex: 0xb38728,
-    flashHex: 0xd9be7a,
-  },
-  {
-    name: 'deep-crimson',
-    primaryHex: 0x8f1d2e,
-    secondaryHex: 0xb52b40,
-    trailHex: 0xa12437,
-    flashHex: 0xd48b96,
-  },
-  {
-    name: 'forest-green',
-    primaryHex: 0x14533d,
-    secondaryHex: 0x1f7354,
-    trailHex: 0x196348,
-    flashHex: 0x7cb09c,
-  },
-  {
-    name: 'slate-silver',
-    primaryHex: 0x475569,
-    secondaryHex: 0x64748b,
-    trailHex: 0x566478,
-    flashHex: 0x94a3b8,
-  },
+  { name: 'slate-blue', primaryHex: 0x365f87, secondaryHex: 0x6e9bbf, trailHex: 0x3e78a2, flashHex: 0xb9d8ee },
+  { name: 'slate-silver', primaryHex: 0x545f70, secondaryHex: 0x89929d, trailHex: 0x77808a, flashHex: 0xbac1ca },
+  { name: 'cranberry', primaryHex: 0xad304f, secondaryHex: 0xc65d70, trailHex: 0xbe4d63, flashHex: 0xf1c5ce },
+  { name: 'pine-green', primaryHex: 0x287461, secondaryHex: 0x559b89, trailHex: 0x408d7c, flashHex: 0xc0e5d9 },
 ] as const;
 
 export const CORE_FIREWORK_PATTERNS: readonly FireworkPattern[] = [
@@ -470,12 +402,12 @@ export function createOpeningSalvoPlan(): SalvoShellPlan[] {
 }
 
 /**
- * Wave 4 — Grand Midnight Finale: multi-tiered synchronized wall of gold, champagne,
+ * Wave 4 — Grand Midnight Finale: multi-tiered synchronized wall of icy blue,
  * silver, deep crimson, and subtle emerald crowns spanning the entire horizon.
  */
 export function createFinaleSalvoPlan(baseDelaySec: number = 0): SalvoShellPlan[] {
   return [
-    // Tier 1: Flanking golden & silver willow curtains
+    // Tier 1: Flanking blue & silver willow curtains
     { delaySec: baseDelaySec + 0.0, launchX: -19.0, targetX: -17.2, targetY: 5.6, targetZ: -2.8, pattern: 'willow', paletteIndex: 0, scale: 1.58 },
     { delaySec: baseDelaySec + 0.04, launchX: 19.0, targetX: 17.2, targetY: 5.8, targetZ: -2.8, pattern: 'willow', paletteIndex: 1, scale: 1.58 },
     { delaySec: baseDelaySec + 0.1, launchX: -12.8, targetX: -11.6, targetY: 7.4, targetZ: -2.2, pattern: 'double_ring', paletteIndex: 2, scale: 1.54 },
@@ -493,10 +425,11 @@ export function createFinaleSalvoPlan(baseDelaySec: number = 0): SalvoShellPlan[
     { delaySec: baseDelaySec + 0.82, launchX: -3.4, targetX: -3.0, targetY: 7.8, targetZ: -1.3, pattern: 'chrysanthemum', paletteIndex: 4, scale: 1.68 },
     { delaySec: baseDelaySec + 0.86, launchX: 3.4, targetX: 3.0, targetY: 7.8, targetZ: -1.3, pattern: 'chrysanthemum', paletteIndex: 3, scale: 1.68 },
 
-    // Crown Burst: monumental center gold brocade + wide flanking ring echoes
+    // Crown Burst: monumental center white brocade + wide flanking ring echoes
     { delaySec: baseDelaySec + 1.05, launchX: 0.0, targetX: 0.0, targetY: 6.9, targetZ: -0.7, pattern: 'brocade', paletteIndex: 4, scale: 1.88 },
     { delaySec: baseDelaySec + 1.18, launchX: -16.4, targetX: -15.0, targetY: 6.8, targetZ: -2.4, pattern: 'ring', paletteIndex: 0, scale: 1.5 },
     { delaySec: baseDelaySec + 1.22, launchX: 16.4, targetX: 15.0, targetY: 6.8, targetZ: -2.4, pattern: 'ring', paletteIndex: 1, scale: 1.5 },
     { delaySec: baseDelaySec + 1.38, launchX: 0.0, targetX: 0.0, targetY: 4.5, targetZ: -1.9, pattern: 'willow', paletteIndex: 0, scale: 1.66 },
   ];
 }
+

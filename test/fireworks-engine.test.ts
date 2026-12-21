@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  CELEBRATION_PHASE_TIMINGS,
   CORE_FIREWORK_PATTERNS,
   FIREWORK_PALETTES,
   FireworkPattern,
@@ -13,6 +14,13 @@ import {
 } from '../src/utils/fireworksEngine.js';
 
 describe('New Year 2027 3D Fireworks Engine', () => {
+  it('keeps the greeting visible for 3–5 seconds and the entire opening under 5 seconds', () => {
+    const t = CELEBRATION_PHASE_TIMINGS;
+    assert.ok(t.greetingDurationMs >= 3000 && t.greetingDurationMs <= 5000);
+    assert.ok(t.fireworksToGreetingMs + t.greetingDurationMs + t.exitBurstMs <= 5000);
+    assert.ok(t.reducedGreetingMs >= 3000 && t.reducedGreetingMs <= 5000);
+    assert.ok(t.reducedFireworksMs + t.reducedGreetingMs + t.reducedExitMs <= 5000);
+  });
   it('generates valid 3D burst vectors for all nine explosion patterns', () => {
     const patterns: FireworkPattern[] = [
       'chrysanthemum',
@@ -79,10 +87,13 @@ describe('New Year 2027 3D Fireworks Engine', () => {
     assert.equal(tail.tz, -2.2);
   });
 
-  it('provides luxury champagne-gold, silver, and multi-hue palettes', () => {
+  it('provides glacier blue, silver and festive accent fireworks', () => {
     assert.ok(FIREWORK_PALETTES.length >= 6);
-    assert.equal(FIREWORK_PALETTES[0].name, 'champagne-gold');
+    assert.equal(FIREWORK_PALETTES[0].name, 'glacier-blue');
     assert.equal(FIREWORK_PALETTES[1].name, 'platinum-silver');
+    assert.ok(FIREWORK_PALETTES.some(p => p.name === 'ice-white'));
+    assert.ok(FIREWORK_PALETTES.some(p => p.name === 'cranberry'));
+    assert.equal(new Set(FIREWORK_PALETTES.map(p=>p.primaryHex)).size, FIREWORK_PALETTES.length);
   });
 
   it('maps normalized screen click/tap coordinates to bounded 3D sky targets', () => {
@@ -117,3 +128,4 @@ describe('New Year 2027 3D Fireworks Engine', () => {
     assert.ok(hasLeft && hasRight && hasCenter);
   });
 });
+
